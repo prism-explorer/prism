@@ -69,6 +69,59 @@ describe("getNetworkPulse", () => {
     expect(pulse.transactionsPerSecond).toBe(2); // 10 txs / 5s
     expect(pulse.sequence).toBe(100);
   });
+
+  it("returns zero rates with no ledgers on a freshly started network", async () => {
+    mockFetchOnce({ _embedded: { records: [] } });
+    const { getNetworkPulse } = await import("./horizon");
+    await expect(getNetworkPulse()).resolves.toEqual({
+      sequence: 0,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: 0,
+      baseFee: 0,
+    });
+  });
+
+  it("returns zero rates with a single ledger on a young network", async () => {
+    mockFetchOnce({
+      _embedded: {
+        records: [
+          {
+            sequence: 7,
+            closed_at: "2026-08-10T00:00:00Z",
+            operation_count: 3,
+            base_fee_in_stroops: 100,
+            successful_transaction_count: 2,
+            failed_transaction_count: 1,
+          },
+        ],
+      },
+    });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse.sequence).toBe(7);
+    expect(pulse.operationCount).toBe(3);
+    expect(pulse.baseFee).toBe(100);
+    expect(pulse.closeTimeSeconds).toBe(0);
+    expect(pulse.transactionsPerSecond).toBe(0);
+  });
+
+  it("averages close time and TPS over ten ledgers", async () => {
+    const records = Array.from({ length: 10 }, (_, i) => ({
+      sequence: 109 - i,
+      closed_at: new Date(Date.UTC(2026, 7, 10, 0, 0, 50 - i * 5)).toISOString(),
+      operation_count: 42,
+      base_fee_in_stroops: 100,
+      successful_transaction_count: 4,
+      failed_transaction_count: 1,
+    }));
+    mockFetchOnce({ _embedded: { records } });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse.sequence).toBe(109);
+    expect(pulse.closeTimeSeconds).toBe(5);
+    expect(pulse.transactionsPerSecond).toBe(1);
+  });
 });
 
 describe("getTransaction", () => {
