@@ -18,10 +18,25 @@ interface Props {
   params: { seq: string };
 }
 
+/** The ledger sequence for a route param, or null if it is not a u32. */
+function parseLedgerSeq(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const seq = parseInt(raw, 10);
+  return seq > 4_294_967_295 ? null : seq;
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const title = `Ledger #${params.seq}`;
+  // Only a valid sequence is worth a Horizon request; anything else 404s in the page.
+  const seq = parseLedgerSeq(params.seq);
+  if (seq === null) {
+    return {
+      title,
+      description: `Stellar ledger #${params.seq}.`,
+    };
+  }
   try {
-    const ledger = await getLedger(parseInt(params.seq, 10));
+    const ledger = await getLedger(seq);
     const description = `Stellar ledger #${ledger.sequence} with ${formatNumber(ledger.operationCount)} operations and ${formatNumber(ledger.transactionCount)} transactions.`;
     return {
       title,
@@ -37,9 +52,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function LedgerPage({ params }: Props) {
-  if (!/^\d+$/.test(params.seq)) notFound();
-  const seq = parseInt(params.seq, 10);
-  if (seq > 4_294_967_295) notFound();
+  const seq = parseLedgerSeq(params.seq);
+  if (seq === null) notFound();
 
   let ledger;
   try {
