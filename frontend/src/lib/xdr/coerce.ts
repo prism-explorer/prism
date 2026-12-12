@@ -162,10 +162,13 @@ export function coerceArgInput(
   if (t === "address") {
     // Checked here rather than left to the SDK, whose error for a mistyped
     // address says nothing about what went wrong.
+    // Only G… (ed25519) and C… (contract) addresses are valid for an
+    // Address parameter; M… (muxed) addresses are rejected so that a
+    // contract's Address parameter doesn't accidentally accept a muxed
+    // account, which would fail inside the contract.
     const address = raw.trim();
     if (
       !StrKey.isValidEd25519PublicKey(address) &&
-      !StrKey.isValidMed25519PublicKey(address) &&
       !StrKey.isValidContract(address)
     ) {
       throw new Error(
@@ -173,6 +176,20 @@ export function coerceArgInput(
       );
     }
     return nativeToScVal(address, { type: "address" });
+  }
+  if (t === "muxedaddress") {
+    // A MuxedAddress parameter accepts G… (ed25519) and M… (med25519)
+    // public keys. C… (contract) addresses are not valid here.
+    const address = raw.trim();
+    if (
+      !StrKey.isValidEd25519PublicKey(address) &&
+      !StrKey.isValidMed25519PublicKey(address)
+    ) {
+      throw new Error(
+        `"${address}" is not a valid muxed account address.`
+      );
+    }
+    return nativeToScVal(address, { type: "muxedaccount" });
   }
   if (t === "bytes") {
     // Node's hex decoder stops at the first bad character without an error, so

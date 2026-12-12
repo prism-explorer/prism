@@ -150,6 +150,42 @@ describe("coerceArgInput", () => {
     );
   });
 
+  it("rejects a muxed address for Address type", () => {
+    const muxed = Keypair.random().publicKey() + ":1234";
+    expect(() => coerceArgInput(muxed, "Address")).toThrow(
+      `"${muxed}" is not a valid account or contract address.`
+    );
+  });
+
+  it("accepts a muxed address for MuxedAddress type with G key", () => {
+    const gKey = Keypair.random().publicKey();
+    const scval = coerceArgInput(gKey, "MuxedAddress");
+    expect(scval.switch().name).toBe("scvMuxedAccount");
+    expect(scval.muxedAccount().accountId().toString()).toBe(gKey);
+  });
+
+  it("accepts a muxed address for MuxedAddress type with M key", () => {
+    const mKey = StrKey.encodeMed25519PublicKey(Buffer.alloc(32, 1));
+    const scval = coerceArgInput(mKey, "MuxedAddress");
+    expect(scval.switch().name).toBe("scvMuxedAccount");
+    expect(scval.muxedAccount().accountId().toString()).toBe(mKey);
+  });
+
+  it("rejects a contract address for MuxedAddress type", () => {
+    const contract = StrKey.encodeContract(Buffer.alloc(32, 1));
+    expect(() => coerceArgInput(contract, "MuxedAddress")).toThrow(
+      `"${contract}" is not a valid muxed account address.`
+    );
+  });
+
+  it("rejects a mistyped address for MuxedAddress type", () => {
+    const valid = Keypair.random().publicKey();
+    const typo = valid.slice(0, -1) + (valid.endsWith("A") ? "B" : "A");
+    expect(() => coerceArgInput(typo, "MuxedAddress")).toThrow(
+      `"${typo}" is not a valid muxed account address.`
+    );
+  });
+
   it("falls back to best-effort JSON parsing for unknown/compound types", () => {
     const scval = coerceArgInput('{"a":1}', "SomeUdtType");
     expect(scval.switch().name).toBe("scvMap");
