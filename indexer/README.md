@@ -42,7 +42,7 @@ docker compose up
 | `SOROBAN_RPC_URL`                   | _(required)_         | Soroban RPC endpoint to poll; no fallback                                                                                               |
 | `STORAGE_HISTORY_RETENTION_LEDGERS` | _(unset — disabled)_ | Optional history pruning window; deletes at most 1,000 old rows per poll while preserving the latest record per contract/key/durability |
 | `POLL_INTERVAL_MS`                  | `5000`               | Milliseconds between poll cycles                                                                                                        |
-| `HEALTH_PORT`                       | `8080`               | Port for the `GET /healthz` endpoint                                                                                                    |
+| `HEALTH_PORT`                       | `8080`               | Port for the `GET /healthz` and `GET /metrics` endpoints                                                                                |
 | `HEALTH_MAX_LEDGER_LAG`             | `60`                 | Ledgers behind the network before `/healthz` returns 503                                                                                |
 | `INDEXER_START_LEDGER`              | _(latest ledger)_    | First ledger to index on a fresh database; must be inside the RPC node's retention window. Ignored once a cursor exists                 |
 
@@ -173,15 +173,6 @@ One row per observed contract event.
 | `ledger`     | `Int`      | Ledger sequence number     |
 | `createdAt`  | `DateTime` | When the event was indexed |
 
-### `indexer_gaps`
-
-One row per ledger range the live indexer skipped without indexing, because the RPC node's retention window had already passed the cursor. Gaps apply to every contract. The frontend returns them as `historyGaps` from `GET /api/contract/{id}`.
-
-| Column       | Type     | Description               |
-| ------------ | -------- | ------------------------- |
-| `fromLedger` | `Int`    | First ledger skipped      |
-| `toLedger`   | `Int`    | Last ledger skipped       |
-| `reason`     | `String` | Why the range was skipped |
 
 ## Failure Behaviour
 
