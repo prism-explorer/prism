@@ -126,11 +126,11 @@ The Postgres port is published only on `127.0.0.1`. Compose uses `prism` as a lo
 
 ### Rate limits and reverse proxies
 
-Every `/api/*` route is rate-limited per client: 30 requests per minute, except `/api/contract/[id]/simulate` at 10 per minute. Each route keeps its own counter, so hitting the limit on one route doesn't block the others. Over the limit, the API returns `429` with a `Retry-After` header (in seconds).
+Every `/api/*` route and rate-limited server action is limited per client: 30 requests per minute, except `/api/contract/[id]/simulate` at 10 per minute. Each scope keeps its own counter, so hitting the limit on one scope doesn't block the others. Over the limit, an API route returns `429` with a `Retry-After` header (in seconds); a server action returns a rate-limit message.
 
 **How a client is identified.** Prism only trusts `X-Forwarded-For` when `TRUST_PROXY` is set to a non-empty value other than `false`. With the default (unset), the header is ignored and all requests to a route share the `direct` bucket; the App Router does not expose the socket address. Set `TRUST_PROXY=1` only when a trusted proxy sits in front of Prism and strips or rewrites the header. Prism then uses the **first (leftmost) entry** as the client's address. A trusted proxy must never pass through a client-supplied value unchanged.
 
-**Where counters live.** The in-memory limiter is per process, resets on restart, and is not shared across replicas. `RATE_LIMIT_REDIS_URL` selects a shared Redis store for routes using the asynchronous limiter (currently `/api/tx/[hash]`). Routes using the synchronous `rateLimitRequest` helper still use their per-process in-memory buckets.
+**Where counters live.** The in-memory limiter is per process, resets on restart, and is not shared across replicas. When `RATE_LIMIT_REDIS_URL` is set, all `rateLimitRequest`/`rateLimitAction` checks use that Redis store, so instances share one limit. If Redis is unavailable, checks fall back to the per-process in-memory limiter instead of failing the request.
 
 **Proxy configuration.** Put Prism behind a reverse proxy that **overwrites** `X-Forwarded-For` with the real client address, make sure the proxy is the only way to reach Prism, and set `TRUST_PROXY=1`. For example, bind port 3000 to localhost or an internal network instead of publishing it.
 
