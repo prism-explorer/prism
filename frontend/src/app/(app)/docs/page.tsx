@@ -112,7 +112,11 @@ export default function DocsPage() {
         Read-only JSON endpoints backing the explorer — the same data layer the
         UI uses. All GET routes are rate-limited to 30 requests/minute per
         client; <code className="font-mono">/simulate</code> to 10/minute. No
-        API key required.
+        API key required. GET responses carry{" "}
+        <code className="font-mono">Access-Control-Allow-Origin: *</code> and
+        answer preflight requests, so browser apps on other origins can call
+        them. The POST <code className="font-mono">/simulate</code> route stays
+        same-origin.
       </p>
 
       <div className="space-y-6">
