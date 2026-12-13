@@ -10,16 +10,20 @@ Run the checks for the parts you touched. CI runs the same commands.
 
 **Frontend** (`frontend/`)
 
+- [ ] `npm run format:check`
 - [ ] `npx tsc --noEmit`
 - [ ] `npm run lint`
-- [ ] `npm test`
+- [ ] `npm run test:coverage`
 - [ ] `npm run build`
+- [ ] `npm run e2e`
 
 **Indexer** (`indexer/`)
 
+- [ ] `npm run format:check`
 - [ ] `npx prisma generate`
 - [ ] `npx tsc --noEmit`
-- [ ] `npm test`
+- [ ] `npm run lint`
+- [ ] `npm run test:coverage`
 - [ ] `npm run build`
 
 **Contracts** (`contracts/`)
