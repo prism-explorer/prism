@@ -8,6 +8,7 @@ export type Db = Prisma.TransactionClient;
 export interface IndexerCursor {
   lastLedger: number;
   paginationCursor: string | null;
+  networkPassphrase?: string | null;
 }
 
 export async function findCursor(): Promise<IndexerCursor | null> {

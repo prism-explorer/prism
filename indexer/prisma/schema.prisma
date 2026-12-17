@@ -10,10 +10,13 @@ datasource db {
 // Singleton row (id always 1) tracking how far the indexer has processed.
 // Forward-only: on first run this is seeded to the current latest ledger
 // (or just before INDEXER_START_LEDGER), not backfilled from history.
+// Also stores the RPC node's network passphrase so the indexer can refuse
+// to start if the node's network changes.
 model IndexerCursor {
   id               Int      @id @default(1)
   lastLedger       Int
   paginationCursor String?
+  networkPassphrase String?
   updatedAt        DateTime @updatedAt
 }
 

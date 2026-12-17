@@ -496,7 +496,35 @@ async function main(): Promise<void> {
   // Validate only at process startup; unit tests import this module without RPC.
   server = new rpc.Server(requireEnv("SOROBAN_RPC_URL"), { timeout: 10_000 });
   const network = await server.getHealth();
+  const rpcPassphrase = (await server.getNetwork()).passphrase;
   const existing = await findCursor();
+
+  // If the cursor exists, check that the RPC node's passphrase still matches.
+  if (existing) {
+    if (existing.networkPassphrase !== rpcPassphrase) {
+      console.error(
+        `[indexer] fatal: RPC node passphrase changed from "${existing.networkPassphrase}" to "${rpcPassphrase}" — ` +
+          `refusing to start against a different network. Remove the IndexerCursor row to re-index.`
+      );
+      process.exit(1);
+    }
+    console.log(
+      `[indexer] passphrase matches stored value "${existing.networkPassphrase}", continuing`
+    );
+  }
+
+  // Seed or update the cursor with the RPC node's passphrase.
+  if (existing) {
+    await prisma.indexerCursor.update({
+      where: { id: 1 },
+      data: { networkPassphrase: rpcPassphrase, lastLedger: existing.lastLedger },
+    });
+  } else {
+    await prisma.indexerCursor.create({
+      data: { id: 1, lastLedger: 0, networkPassphrase: rpcPassphrase },
+    });
+  }
+
   if (existing && process.env.INDEXER_START_LEDGER) {
     console.warn(
       `[indexer] INDEXER_START_LEDGER is ignored: the cursor already exists at ledger ${existing.lastLedger}`
