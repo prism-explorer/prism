@@ -1,18 +1,29 @@
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
 import { isIndexerConfigured, checkDatabaseHealth } from "@/lib/indexed-db";
+import { rateLimitRequest } from "@/lib/rate-limit";
 import { rpc } from "@stellar/stellar-sdk";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const deep = url.searchParams.get("deep") === "1";
+/**
+ * How long one deep result is reused. A deep check hits Horizon, Soroban RPC
+ * and (when configured) the database, so sharing the result for a few
+ * seconds keeps unauthenticated callers from sending that traffic to the
+ * upstream nodes through Prism (#433). Concurrent deep checks also share
+ * the single in-flight run instead of each starting their own.
+ */
+const DEEP_CACHE_MS = 5_000;
 
-  if (!deep) {
-    return NextResponse.json({ status: "ok" });
-  }
+interface DeepHealthResult {
+  failed: string[];
+  dependencies: Record<string, string>;
+}
 
+let cachedDeep: { result: DeepHealthResult; expiresAt: number } | undefined;
+let inFlightDeep: Promise<DeepHealthResult> | undefined;
+
+async function runDeepChecks(): Promise<DeepHealthResult> {
   const dependencies: Record<string, string> = {};
   const failed: string[] = [];
 
@@ -64,6 +75,44 @@ export async function GET(req: Request) {
   } else {
     dependencies.database = "skipped";
   }
+
+  return { failed, dependencies };
+}
+
+/**
+ * The deep result, from cache while it is fresh. Failures are cached too:
+ * a down dependency should not be retried by every caller either, and the
+ * window is only a few seconds.
+ */
+function getDeepHealth(): Promise<DeepHealthResult> {
+  if (cachedDeep && cachedDeep.expiresAt > Date.now()) {
+    return Promise.resolve(cachedDeep.result);
+  }
+  inFlightDeep ??= runDeepChecks()
+    .then((result) => {
+      cachedDeep = { result, expiresAt: Date.now() + DEEP_CACHE_MS };
+      return result;
+    })
+    .finally(() => {
+      inFlightDeep = undefined;
+    });
+  return inFlightDeep;
+}
+
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const deep = url.searchParams.get("deep") === "1";
+
+  // The plain check is what the container healthcheck uses: keep it cheap
+  // and unlimited, with no upstream calls at all.
+  if (!deep) {
+    return NextResponse.json({ status: "ok" });
+  }
+
+  const limited = await rateLimitRequest(req, { scope: "health-deep" });
+  if (limited) return limited;
+
+  const { failed, dependencies } = await getDeepHealth();
 
   if (failed.length > 0) {
     return NextResponse.json(
