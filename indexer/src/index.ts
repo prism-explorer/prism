@@ -45,7 +45,8 @@ function requirePositiveInt(name: string, fallback: number): number {
 
 const POLL_INTERVAL_MS = requirePositiveInt("POLL_INTERVAL_MS", 5000);
 const STORAGE_HISTORY_RETENTION_LEDGERS =
-  process.env.STORAGE_HISTORY_RETENTION_LEDGERS === undefined
+  process.env.STORAGE_HISTORY_RETENTION_LEDGERS === undefined ||
+  process.env.STORAGE_HISTORY_RETENTION_LEDGERS.trim() === ""
     ? null
     : requirePositiveInt("STORAGE_HISTORY_RETENTION_LEDGERS", 1);
 const HEALTH_PORT = requirePositiveInt("HEALTH_PORT", 8080);
