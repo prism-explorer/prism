@@ -25,18 +25,21 @@ const sectionLabel: React.CSSProperties = {
 export default async function LandingPage() {
   let pulse: NetworkPulse | null = null;
   let activity: NetworkActivityItem[] = [];
+  let loadFailed = false;
   try {
     [pulse, activity] = await Promise.all([
       getNetworkPulse(),
       getRecentNetworkActivity(5),
     ]);
   } catch {
-    // Network unavailable at build/runtime — render without the live stats.
+    // Network unavailable at build/runtime — render without the live stats,
+    // and back the auto-refresh interval off instead of retrying at full speed.
+    loadFailed = true;
   }
 
   return (
     <div className="landing">
-      <AutoRefresh intervalMs={8000} />
+      <AutoRefresh intervalMs={8000} loadFailed={loadFailed} />
       <div
         className="ticker"
         style={{

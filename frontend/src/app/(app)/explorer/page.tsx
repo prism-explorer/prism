@@ -26,7 +26,7 @@ export default async function Home() {
 
   return (
     <div>
-      <AutoRefresh intervalMs={6000} />
+      <AutoRefresh intervalMs={6000} loadFailed={loadFailed} />
 
       <section className="text-center py-12">
         <h1 className="text-4xl font-bold mb-2">Prism</h1>
