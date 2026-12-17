@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "cp -r .next/static .next/standalone/.next/ && node .next/standalone/server.js",
     "lint": "next lint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

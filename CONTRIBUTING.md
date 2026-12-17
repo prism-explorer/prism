@@ -36,6 +36,7 @@ npm run dev        # Start dev server
 npm run lint       # Run linter
 npm run test       # Run tests
 npm run build      # Production build
+npm start          # Run standalone build (after npm run build)
 ```
 
 ### Indexer (`indexer/`)

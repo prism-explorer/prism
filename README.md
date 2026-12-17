@@ -169,7 +169,7 @@ Every response carries these headers, set in `frontend/next.config.js`:
 | `X-Content-Type-Options` | `nosniff` | Stops browsers from guessing a response's content type. |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | Turns off browser features Prism does not use. |
 
-`Strict-Transport-Security` is opt-in. Set `ENABLE_HSTS=1` for a production deployment that is served over HTTPS everywhere, and Prism then sends `max-age=31536000; includeSubDomains`. Leave it unset while the site is still reachable over plain HTTP, because browsers that have seen the header refuse HTTP for a year. Next.js reads `headers()` at build time, so set the variable for `npm run build`, not only at runtime. The provided Dockerfile does not pass it into the build stage, so Docker users need to add an `ARG` for it there.
+`Strict-Transport-Security` is opt-in. Set `ENABLE_HSTS=1` for a production deployment that is served over HTTPS everywhere, and Prism then sends `max-age=31536000; includeSubDomains`. Leave it unset while the site is still reachable over plain HTTP, because browsers that have seen the header refuse HTTP for a year. Next.js reads `headers()` at build time, so set the variable for `npm run build`, not only at runtime. With Docker, pass `--build-arg ENABLE_HSTS=1` to the build command or set `ENABLE_HSTS=1` as an environment variable before `docker-compose build`.
 
 ---
 

@@ -216,4 +216,40 @@ export async function rpcNetworkWarnings(cfg: PrismConfig): Promise<string[]> {
   return warning ? [warning] : [];
 }
 
+/**
+ * Get the network passphrase that the indexer was started against.
+ * Returns null if the indexer is not configured or not found.
+ */
+export async function getIndexerNetworkPassphrase(): Promise<string | null> {
+  try {
+    const res = await fetch("/api/indexer-network", {
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { networkPassphrase?: unknown };
+    if (typeof data.networkPassphrase === "string")
+      return data.networkPassphrase;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Warnings from comparing the indexer's network passphrase with the configured
+ * one. The indexer not being available yields no warning.
+ */
+export async function indexerNetworkWarnings(cfg: PrismConfig): Promise<string[]> {
+  const indexerPassphrase = await getIndexerNetworkPassphrase();
+  if (!indexerPassphrase) return [];
+
+  if (indexerPassphrase === cfg.networkPassphrase) return [];
+
+  return [
+    `Indexer was started against network passphrase "${indexerPassphrase}", ` +
+    `but NEXT_PUBLIC_NETWORK is set to ${cfg.network} ("${cfg.networkPassphrase}"). ` +
+    `Data in the database may not match the configured network.`,
+  ];
+}
+
 export const config: PrismConfig = resolveConfig(process.env);

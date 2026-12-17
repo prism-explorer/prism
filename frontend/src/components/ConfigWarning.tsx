@@ -1,4 +1,9 @@
-import { config, configWarnings, rpcNetworkWarnings } from "@/lib/config";
+import {
+  config,
+  configWarnings,
+  rpcNetworkWarnings,
+  indexerNetworkWarnings,
+} from "@/lib/config";
 
 /**
  * Warn when the configured network disagrees with the network the endpoints
@@ -9,12 +14,17 @@ import { config, configWarnings, rpcNetworkWarnings } from "@/lib/config";
  * Soroban RPC is checked by asking the node for its network passphrase
  * (getNetwork, cached), so self-hosted nodes on custom domains are covered.
  *
+ * The indexer's network passphrase is checked against the database to detect
+ * when the indexer was started against a different network than the frontend
+ * is configured for.
+ *
  * Renders nothing on a coherent deployment, which is the common case.
  */
 export default async function ConfigWarning() {
   const warnings = [
     ...configWarnings(config),
     ...(await rpcNetworkWarnings(config)),
+    ...(await indexerNetworkWarnings(config)),
   ];
   if (warnings.length === 0) return null;
 

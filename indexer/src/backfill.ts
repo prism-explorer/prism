@@ -1,5 +1,28 @@
-import { prisma, getBackfillCursor, setBackfillCursor } from "./db.js";
+import { prisma, getBackfillCursor, setBackfillCursor, type Db } from "./db.js";
 import { PAGE_LIMIT, processTransaction, server } from "./index.js";
+
+export async function commitBackfillPage(
+  transactions: (typeof server.getTransactions extends (...args: any) => Promise<infer R> ? R : never)["transactions"],
+  fromLedger: number,
+  toLedger: number,
+  lastLedger: number,
+  paginationCursor: string | null,
+  completed: boolean,
+  client: Pick<typeof prisma, "$transaction"> = prisma
+): Promise<void> {
+  await client.$transaction(
+    async (db) => {
+      for (let i = 0; i < transactions.length; i++) {
+        const tx = transactions[i];
+        if (tx.ledger >= fromLedger && tx.ledger <= toLedger) {
+          await processTransaction(tx, db, i);
+        }
+      }
+      await setBackfillCursor(fromLedger, toLedger, lastLedger, paginationCursor, completed, db);
+    },
+    { timeout: 30_000 }
+  );
+}
 
 export async function backfill(
   fromLedger: number,
@@ -34,18 +57,19 @@ export async function backfill(
 
     let lastLedger = state.lastLedger;
     let reachedEnd = false;
+    const pageTransactions: typeof response.transactions = [];
     for (const tx of response.transactions) {
       if (tx.ledger > toLedger) {
         reachedEnd = true;
         break;
       }
       if (tx.ledger < fromLedger) continue;
-      await processTransaction(tx);
+      pageTransactions.push(tx);
       lastLedger = Math.max(lastLedger, tx.ledger);
     }
 
     if (reachedEnd) {
-      await setBackfillCursor(fromLedger, toLedger, toLedger, null, true);
+      await commitBackfillPage(pageTransactions, fromLedger, toLedger, toLedger, null, true);
       break;
     }
 
@@ -55,25 +79,19 @@ export async function backfill(
           "RPC returned a full page without advancing its transaction cursor"
         );
       }
-      await setBackfillCursor(
-        fromLedger,
-        toLedger,
-        lastLedger,
-        response.cursor,
-        false
-      );
+      await commitBackfillPage(pageTransactions, fromLedger, toLedger, lastLedger, response.cursor, false);
       state = { ...state, lastLedger, paginationCursor: response.cursor };
       continue;
     }
 
     if (response.latestLedger < toLedger) {
-      await setBackfillCursor(fromLedger, toLedger, lastLedger, null, false);
+      await commitBackfillPage(pageTransactions, fromLedger, toLedger, lastLedger, null, false);
       throw new Error(
         `RPC history currently reaches ledger ${response.latestLedger}, before requested ledger ${toLedger}; rerun the same command to resume.`
       );
     }
 
-    await setBackfillCursor(fromLedger, toLedger, toLedger, null, true);
+    await commitBackfillPage(pageTransactions, fromLedger, toLedger, toLedger, null, true);
     break;
   }
 
