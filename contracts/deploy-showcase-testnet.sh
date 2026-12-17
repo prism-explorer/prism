@@ -39,10 +39,16 @@ stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE_ACCOUNT" --network
   -- start_session --who "$ADMIN_ADDRESS" --ledgers 200
 
 echo "Deploying companion caller contract..."
+# The arguments after -- go to the caller's __constructor, so this deploy is a
+# CreateContractV2 transaction whose constructor arguments Prism's transaction
+# page decodes. The caller defines __constructor(admin, label).
 CALLER_ID="$(stellar contract deploy \
   --wasm target/wasm32v1-none/release/prism_caller.wasm \
   --source "$SOURCE_ACCOUNT" \
-  --network "$NETWORK")"
+  --network "$NETWORK" \
+  -- \
+  --admin "$ADMIN_ADDRESS" \
+  --label companion)"
 
 # Exercise a nested invocation and an auth-protected nested note write.
 stellar contract invoke --id "$CALLER_ID" --source "$SOURCE_ACCOUNT" --network "$NETWORK" \

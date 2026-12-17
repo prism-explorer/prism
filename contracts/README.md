@@ -246,7 +246,12 @@ error: HostError: Error(Contract, #5)
 ## Companion caller contract
 
 The `caller/` crate exposes `bump_showcase(showcase, by)` and
-`write_showcase_note(showcase, author, name, body)`. The second entrypoint
+`write_showcase_note(showcase, author, name, body)`, plus
+`__constructor(admin, label)`, which stores the admin argument at deployment
+time and intentionally does not store the label. Because the deploy script
+passes constructor arguments, the caller deployment is a CreateContractV2
+transaction, so Prism's transaction page can be checked against the decoded
+constructor arguments. The second entrypoint
 invokes the showcase's `put_note`, which requires the author's signature;
 this allows Prism to inspect nested authorization trees. Run `cargo test`
 from `contracts/` to exercise both successful nested calls and rejection of
