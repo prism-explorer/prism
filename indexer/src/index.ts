@@ -5,7 +5,12 @@ import {
 } from "@stellar/stellar-sdk";
 import { createServer, type Server } from "node:http";
 import { pathToFileURL } from "node:url";
-import { Registry, Counter, Gauge, collectDefaultMetrics } from "prom-client";
+import {
+  Registry,
+  Counter,
+  Gauge,
+  collectDefaultMetrics,
+} from "@prometheus-io/client";
 import { prisma, findCursor, seedCursor, setCursor, type Db } from "./db.js";
 import {
   decodeContractCreation,
