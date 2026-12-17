@@ -76,6 +76,10 @@ const INTEGER_BOUNDS = {
   i128: signedBounds(128),
   u256: unsignedBounds(256),
   i256: signedBounds(256),
+  // Timepoint and Duration are each a u64 of seconds under their own ScVal
+  // variant, so they share U64's range.
+  timepoint: unsignedBounds(64),
+  duration: unsignedBounds(64),
 };
 
 /**
@@ -97,6 +101,41 @@ function parseInteger(
     );
   }
   return value;
+}
+
+/** An ISO 8601 calendar date, optionally followed by a time of day. */
+const ISO_8601_DATE =
+  /^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * Read a Timepoint argument: a u64 of seconds since the Unix epoch, or an
+ * ISO 8601 date. A datetime with no offset is read as UTC rather than local
+ * time, so the same input means the same ledger timestamp everywhere.
+ * Fractional seconds are truncated, as a Timepoint counts whole seconds.
+ */
+function parseTimepoint(raw: string, specType: string): bigint {
+  const bounds = INTEGER_BOUNDS.timepoint;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed) && ISO_8601_DATE.test(trimmed)) {
+    let normalized = trimmed.replace(" ", "T");
+    if (
+      /[Tt]/.test(normalized) &&
+      !/(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(normalized)
+    ) {
+      normalized += "Z";
+    }
+    const millis = Date.parse(normalized);
+    if (!Number.isNaN(millis)) {
+      const value = BigInt(Math.floor(millis / 1000));
+      if (value >= bounds.min && value <= bounds.max) return value;
+    }
+  }
+  if (/^\d+$/.test(trimmed)) {
+    return parseInteger(raw, specType, bounds);
+  }
+  throw new Error(
+    `"${trimmed}" is not a valid ${specType}. ${specType} takes a whole number from ${bounds.min} to ${bounds.max}. It also accepts an ISO 8601 date such as 2024-01-01T00:00:00Z.`
+  );
 }
 
 /**
@@ -148,6 +187,17 @@ export function coerceArgInput(
   if (t === "i64")
     return nativeToScVal(parseInteger(raw, specType, INTEGER_BOUNDS.i64), {
       type: "i64",
+    });
+  // Timepoint and Duration hold a u64 of seconds, but under their own ScVal
+  // variants: leaving them to JSON inference would make them a scvU64 or a
+  // string, both of which the contract rejects.
+  if (t === "timepoint")
+    return nativeToScVal(parseTimepoint(raw, specType), {
+      type: "timepoint",
+    });
+  if (t === "duration")
+    return nativeToScVal(parseInteger(raw, specType, INTEGER_BOUNDS.duration), {
+      type: "duration",
     });
   if (t === "u128")
     return nativeToScVal(parseInteger(raw, specType, INTEGER_BOUNDS.u128), {

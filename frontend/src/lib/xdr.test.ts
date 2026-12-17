@@ -284,6 +284,124 @@ describe("coerceArgInput integer ranges", () => {
   );
 });
 
+describe("coerceArgInput Timepoint and Duration", () => {
+  // Both hold a u64 of seconds, but under their own ScVal variant: JSON
+  // inference would make a numeric input a scvU64, which the contract rejects.
+  const timeTypes = [
+    { type: "Timepoint", scvName: "scvTimepoint" },
+    { type: "Duration", scvName: "scvDuration" },
+  ];
+  const u64Max = "18446744073709551615";
+
+  it.each(timeTypes)(
+    "coerces $type to its own ScVal variant, not scvU64 or a string",
+    ({ type, scvName }) => {
+      const scval = coerceArgInput("42", type);
+      expect(scval.switch().name).toBe(scvName);
+      expect(scval.switch().name).not.toBe("scvU64");
+      expect(decodeScVal(scval)).toBe("42");
+    }
+  );
+
+  it.each(timeTypes)("accepts the u64 bounds of $type", ({ type, scvName }) => {
+    for (const bound of ["0", u64Max]) {
+      const scval = coerceArgInput(bound, type);
+      expect(scval.switch().name).toBe(scvName);
+      expect(decodeScVal(scval)).toBe(bound);
+    }
+  });
+
+  it.each(timeTypes)(
+    "rejects values outside $type's u64 range and names its bounds",
+    ({ type }) => {
+      const tooBig = (BigInt(u64Max) + BigInt(1)).toString();
+      const message = `is not a valid ${type}. ${type} takes a whole number from 0 to ${u64Max}.`;
+      expect(() => coerceArgInput(tooBig, type)).toThrow(
+        `"${tooBig}" ${message}`
+      );
+      expect(() => coerceArgInput("-1", type)).toThrow(`"-1" ${message}`);
+    }
+  );
+
+  it.each(timeTypes)(
+    "rejects decimal and non-numeric input for $type",
+    ({ type }) => {
+      const message = `is not a valid ${type}. ${type} takes a whole number from 0 to ${u64Max}.`;
+      for (const bad of ["1.5", "1e3", "abc", "", "  "]) {
+        expect(() => coerceArgInput(bad, type)).toThrow(message);
+      }
+    }
+  );
+
+  it("accepts an ISO 8601 date for Timepoint as seconds since the Unix epoch", () => {
+    const isoDates = [
+      { input: "2024-01-01", seconds: "1704067200" },
+      { input: "2024-01-01T00:00:00Z", seconds: "1704067200" },
+      { input: "2024-01-01T01:00:00+01:00", seconds: "1704067200" },
+      // No offset reads as UTC, not local time, so this is the same instant.
+      { input: "2024-01-01T00:00:00", seconds: "1704067200" },
+      { input: "2024-01-01 00:00:00Z", seconds: "1704067200" },
+      { input: "1970-01-01T00:00:00Z", seconds: "0" },
+      // A Timepoint counts whole seconds, so a fraction is truncated.
+      { input: "2024-01-01T00:00:00.500Z", seconds: "1704067200" },
+    ];
+    for (const { input, seconds } of isoDates) {
+      const scval = coerceArgInput(input, "Timepoint");
+      expect(scval.switch().name).toBe("scvTimepoint");
+      expect(decodeScVal(scval)).toBe(seconds);
+    }
+  });
+
+  it("still accepts a plain epoch-seconds integer for Timepoint", () => {
+    expect(decodeScVal(coerceArgInput("1704067200", "Timepoint"))).toBe(
+      "1704067200"
+    );
+  });
+
+  it("rejects ISO dates that are invalid or before the Unix epoch for Timepoint", () => {
+    const message = `is not a valid Timepoint. Timepoint takes a whole number from 0 to ${u64Max}.`;
+    for (const bad of [
+      "2024-13-01",
+      "2024-01-01T25:00:00Z",
+      "1969-12-31T23:59:59Z",
+      "not-a-date",
+    ]) {
+      expect(() => coerceArgInput(bad, "Timepoint")).toThrow(message);
+    }
+  });
+
+  it("does not accept an ISO date for Duration, which is a count of seconds", () => {
+    expect(() => coerceArgInput("2024-01-01T00:00:00Z", "Duration")).toThrow(
+      `is not a valid Duration. Duration takes a whole number from 0 to ${u64Max}.`
+    );
+  });
+
+  it("coerces Timepoint and Duration inside compound types", () => {
+    const vec = coerceArgInput(
+      '["2024-01-01T00:00:00Z", 42]',
+      "Vec<Timepoint>"
+    );
+    expect(vec.vec()!.map((v) => v.switch().name)).toEqual([
+      "scvTimepoint",
+      "scvTimepoint",
+    ]);
+    expect(vec.vec()!.map((v) => decodeScVal(v))).toEqual(["1704067200", "42"]);
+
+    expect(coerceArgInput("3600", "Option<Duration>").switch().name).toBe(
+      "scvDuration"
+    );
+    expect(coerceArgInput("", "Option<Duration>").switch().name).toBe(
+      "scvVoid"
+    );
+
+    const tuple = coerceArgInput("[1, 2]", "(Timepoint, Duration)");
+    expect(tuple.vec()!.map((v) => v.switch().name)).toEqual([
+      "scvTimepoint",
+      "scvDuration",
+    ]);
+  });
+});
+
 describe("parseContractSpec", () => {
   function functionEntry(doc = "", inputType = xdr.ScSpecTypeDef.scSpecTypeU32()) {
     return xdr.ScSpecEntry.scSpecEntryFunctionV0(
