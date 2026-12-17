@@ -420,6 +420,17 @@ function coerceUdtInput(
     throw new Error(`${def.name} is missing field(s): ${missing.join(", ")}.`);
   }
 
+  const unknown = Object.keys(payload).filter(
+    (key) => !def.fields.some((field) => field.name === key)
+  );
+  if (unknown.length > 0) {
+    throw new Error(
+      `${def.name} has unknown field(s): ${unknown.join(", ")}. Expected: ${def.fields
+        .map((f) => f.name)
+        .join(", ")}.`
+    );
+  }
+
   // Handing nativeToScVal a Map of typed ScVals leaves the canonical key
   // ordering Soroban requires to the SDK.
   const entries = new Map<xdr.ScVal, xdr.ScVal>();
