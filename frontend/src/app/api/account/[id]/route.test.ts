@@ -11,7 +11,7 @@ vi.mock("@/lib/horizon", () => ({
 }));
 
 vi.mock("@/lib/rate-limit", () => ({
-  rateLimitRequest: vi.fn().mockReturnValue(null),
+  rateLimitRequest: vi.fn().mockReturnValue({ response: null, remaining: 0, resetAt: 0 }),
 }));
 
 beforeEach(() => {

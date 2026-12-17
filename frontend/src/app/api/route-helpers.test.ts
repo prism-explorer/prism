@@ -30,7 +30,7 @@ vi.mock("@/lib/horizon", () => ({
 }));
 
 vi.mock("@/lib/rate-limit", () => ({
-  rateLimitRequest: vi.fn().mockResolvedValue(null),
+  rateLimitRequest: vi.fn().mockResolvedValue({ response: null, remaining: 0, resetAt: 0 }),
 }));
 
 vi.mock("@/lib/indexed-db", () => ({

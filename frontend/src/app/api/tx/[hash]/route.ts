@@ -16,7 +16,7 @@ interface Params {
 }
 
 export async function GET(req: Request, { params }: Params) {
-  const limited = await rateLimitRequest(req, { scope: "tx" });
+  const { response: limited, remaining, resetAt } = await rateLimitRequest(req, { scope: "tx" });
   if (limited) return limited;
 
   const hash = normalizeTransactionHash(params.hash);
@@ -57,5 +57,9 @@ export async function GET(req: Request, { params }: Params) {
     ? await getInvocationReturnValue(tx.hash)
     : null;
 
-  return NextResponse.json({ ...tx, invocation, resources, returnValue });
+  const jsonResponse = NextResponse.json({ ...tx, invocation, resources, returnValue });
+  jsonResponse.headers.set("RateLimit-Limit", "30");
+  jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+  jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+  return jsonResponse;
 }

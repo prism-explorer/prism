@@ -12,7 +12,7 @@ interface Params {
 const ACCOUNT_ID = /^G[A-Z2-7]{55}$/;
 
 export async function GET(req: Request, { params }: Params) {
-  const limited = await rateLimitRequest(req, { scope: "account" });
+  const { response: limited, remaining, resetAt } = await rateLimitRequest(req, { scope: "account" });
   if (limited) return limited;
 
   if (!ACCOUNT_ID.test(params.id)) {
@@ -21,7 +21,11 @@ export async function GET(req: Request, { params }: Params) {
 
   try {
     const account = await getAccount(params.id);
-    return NextResponse.json(account);
+    const jsonResponse = NextResponse.json(account);
+    jsonResponse.headers.set("RateLimit-Limit", "30");
+    jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+    jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+    return jsonResponse;
   } catch (err) {
     if (isNotFound(err)) {
       return NextResponse.json({ error: "Account not found" }, { status: 404 });

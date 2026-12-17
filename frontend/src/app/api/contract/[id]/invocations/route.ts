@@ -12,7 +12,7 @@ interface Params {
 }
 
 export async function GET(req: Request, { params }: Params) {
-  const limited = await rateLimitRequest(req, { scope: "contract-invocations" });
+  const { response: limited, remaining, resetAt } = await rateLimitRequest(req, { scope: "contract-invocations" });
   if (limited) return limited;
   if (!isContractId(params.id))
     return NextResponse.json({ error: "Invalid contract ID" }, { status: 400 });
@@ -26,10 +26,18 @@ export async function GET(req: Request, { params }: Params) {
     request
   );
   if (error) {
-    return NextResponse.json(
+    const jsonResponse = NextResponse.json(
       { invocations: [], nextCursor: null, error },
       { status: 502 }
     );
+    jsonResponse.headers.set("RateLimit-Limit", "30");
+    jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+    jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+    return jsonResponse;
   }
-  return NextResponse.json({ invocations: items, nextCursor, error: null });
+  const jsonResponse = NextResponse.json({ invocations: items, nextCursor, error: null });
+  jsonResponse.headers.set("RateLimit-Limit", "30");
+  jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+  jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+  return jsonResponse;
 }

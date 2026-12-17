@@ -8,7 +8,7 @@ vi.mock("@/lib/soroban", () => ({
   getInvocationHistoryPage: vi.fn(),
 }));
 vi.mock("@/lib/rate-limit", () => ({
-  rateLimitRequest: vi.fn(() => null),
+  rateLimitRequest: vi.fn().mockReturnValue({ response: null, remaining: 0, resetAt: 0 }),
 }));
 
 import { GET } from "./route";

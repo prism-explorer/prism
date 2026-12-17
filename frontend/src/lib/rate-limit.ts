@@ -286,24 +286,38 @@ export function clientKeyFromHeaders(headers: {
  * Goes through rateLimitAsync, so every route shares the configured store
  * (Redis when RATE_LIMIT_REDIS_URL is set). `store` overrides that store and
  * exists for tests.
+ *
+ * Returns the remaining count and reset timestamp (seconds since epoch) so
+ * callers can set RateLimit-* headers on successful responses.
  */
 export async function rateLimitRequest(
   req: Request,
   opts?: RateLimitOptions
-): Promise<NextResponse | null> {
+): Promise<{ response: NextResponse | null; remaining: number; resetAt: number }> {
   const result = await checkRateLimit(getClientKey(req), opts);
 
   if (!result.success) {
-    return NextResponse.json(
-      { error: "Rate limit exceeded. Try again shortly." },
-      {
-        status: 429,
-        headers: { "Retry-After": String(result.retryAfter ?? 60) },
-      }
-    );
+    const resetAt = Math.ceil((Date.now() + (result.retryAfter ?? 60_000)) / 1000);
+    return {
+      response: NextResponse.json(
+        { error: "Rate limit exceeded. Try again shortly." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(result.retryAfter ?? 60) },
+        }
+      ),
+      remaining: 0,
+      resetAt,
+    };
   }
 
-  return null;
+  const resetAt = Math.ceil(Date.now() / 1000 + WINDOW_MS / 1000);
+
+  return {
+    response: null,
+    remaining: result.remaining,
+    resetAt,
+  };
 }
 
 /**

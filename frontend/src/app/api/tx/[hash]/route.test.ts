@@ -18,7 +18,7 @@ vi.mock("@/lib/xdr", () => ({
 }));
 
 vi.mock("@/lib/rate-limit", () => ({
-  rateLimitRequest: vi.fn().mockReturnValue(null),
+  rateLimitRequest: vi.fn().mockReturnValue({ response: null, remaining: 0, resetAt: 0 }),
 }));
 
 import { getTransaction, HorizonError } from "@/lib/horizon";

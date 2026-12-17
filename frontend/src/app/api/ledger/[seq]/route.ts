@@ -9,7 +9,7 @@ interface Params {
 }
 
 export async function GET(req: Request, { params }: Params) {
-  const limited = await rateLimitRequest(req, { scope: "ledger" });
+  const { response: limited, remaining, resetAt } = await rateLimitRequest(req, { scope: "ledger" });
   if (limited) return limited;
 
   if (!/^\d+$/.test(params.seq)) {
@@ -28,7 +28,11 @@ export async function GET(req: Request, { params }: Params) {
 
   try {
     const ledger = await getLedger(seq);
-    return NextResponse.json(ledger);
+    const jsonResponse = NextResponse.json(ledger);
+    jsonResponse.headers.set("RateLimit-Limit", "30");
+    jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+    jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+    return jsonResponse;
   } catch (err) {
     if (isNotFound(err)) {
       return NextResponse.json({ error: "Ledger not found" }, { status: 404 });

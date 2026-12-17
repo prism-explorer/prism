@@ -15,7 +15,7 @@ interface Params {
 }
 
 export async function GET(req: Request, { params }: Params) {
-  const limited = await rateLimitRequest(req, { scope: "contract-storage" });
+  const { response: limited, remaining, resetAt } = await rateLimitRequest(req, { scope: "contract-storage" });
   if (limited) return limited;
   if (!isContractId(params.id))
     return NextResponse.json({ error: "Invalid contract ID" }, { status: 400 });
@@ -72,7 +72,11 @@ export async function GET(req: Request, { params }: Params) {
         { status: 404 }
       );
     }
-    return NextResponse.json(entry);
+    const jsonResponse = NextResponse.json(entry);
+    jsonResponse.headers.set("RateLimit-Limit", "30");
+    jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+    jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+    return jsonResponse;
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Invalid key" },

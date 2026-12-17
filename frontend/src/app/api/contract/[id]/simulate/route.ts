@@ -108,7 +108,7 @@ function argumentType(
 }
 
 export async function POST(req: Request, { params }: Params) {
-  const limited = await rateLimitRequest(req, {
+  const { response: limited, remaining, resetAt } = await rateLimitRequest(req, {
     scope: "contract-simulate",
     max: 10,
   });
@@ -208,14 +208,22 @@ export async function POST(req: Request, { params }: Params) {
       )
     );
     const result = await simulateInvocation(params.id, functionName, scArgs);
-    return NextResponse.json(result);
-  } catch (err) {
-    return NextResponse.json(
+    const jsonResponse = NextResponse.json(result);
+    jsonResponse.headers.set("RateLimit-Limit", "30");
+    jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+    jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+    return jsonResponse;
+} catch (err) {
+    const jsonResponse = NextResponse.json(
       {
         success: false,
         error: err instanceof Error ? err.message : "Invalid arguments",
       },
       { status: 400 }
     );
+    jsonResponse.headers.set("RateLimit-Limit", "30");
+    jsonResponse.headers.set("RateLimit-Remaining", String(remaining));
+    jsonResponse.headers.set("RateLimit-Reset", String(resetAt));
+    return jsonResponse;
   }
 }

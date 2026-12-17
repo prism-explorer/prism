@@ -15,7 +15,7 @@ vi.mock("@/lib/soroban", () => ({
   getContractWasmInfo: vi.fn(),
 }));
 vi.mock("@/lib/rate-limit", () => ({
-  rateLimitRequest: vi.fn(() => null),
+  rateLimitRequest: vi.fn().mockReturnValue({ response: null, remaining: 0, resetAt: 0 }),
 }));
 vi.mock("@/lib/xdr", () => ({
   coerceArgInput: vi.fn((value: string) => ({ type: "scvString", value })),

@@ -146,8 +146,8 @@ describe("rateLimitRequest (#27)", () => {
 
   it("returns null when the request is within the limit", async () => {
     const req = new Request("http://localhost/");
-    const result = await rateLimitRequest(req, { scope: "test-http", max: 5 });
-    expect(result).toBeNull();
+    const { response } = await rateLimitRequest(req, { scope: "test-http", max: 5 });
+    expect(response).toBeNull();
   });
 
   it("returns a 429 NextResponse when the limit is exceeded", async () => {
@@ -156,11 +156,11 @@ describe("rateLimitRequest (#27)", () => {
     // Exhaust the bucket (scope must be unique to this test)
     for (let i = 0; i < 2; i++)
       await rateLimitRequest(req, { scope: "test-http-429", max: 2 });
-    const result = await rateLimitRequest(req, {
+    const { response } = await rateLimitRequest(req, {
       scope: "test-http-429",
       max: 2,
     });
-    expect(result?.status).toBe(429);
+    expect(response?.status).toBe(429);
   });
 });
 
@@ -186,9 +186,12 @@ describe("rateLimitRequest uses the shared store (#225)", () => {
     const req = new Request("http://localhost/");
     const opts = { scope: "shared-225-a", max: 2, store };
 
-    expect(await rateLimitRequest(req, opts)).toBeNull();
-    expect(await rateLimitRequest(req, opts)).toBeNull();
-    expect((await rateLimitRequest(req, opts))?.status).toBe(429);
+    const { response: r1 } = await rateLimitRequest(req, opts);
+    expect(r1).toBeNull();
+    const { response: r2 } = await rateLimitRequest(req, opts);
+    expect(r2).toBeNull();
+    const { response: r3 } = await rateLimitRequest(req, opts);
+    expect(r3?.status).toBe(429);
     expect(store.increment).toHaveBeenCalledTimes(3);
   });
 
@@ -202,9 +205,12 @@ describe("rateLimitRequest uses the shared store (#225)", () => {
     const instanceA = new Request("http://localhost/", { headers });
     const instanceB = new Request("http://localhost/", { headers });
 
-    expect(await rateLimitRequest(instanceA, opts)).toBeNull();
-    expect(await rateLimitRequest(instanceB, opts)).toBeNull();
-    expect((await rateLimitRequest(instanceA, opts))?.status).toBe(429);
+    const { response: r1 } = await rateLimitRequest(instanceA, opts);
+    expect(r1).toBeNull();
+    const { response: r2 } = await rateLimitRequest(instanceB, opts);
+    expect(r2).toBeNull();
+    const { response: r3 } = await rateLimitRequest(instanceA, opts);
+    expect(r3?.status).toBe(429);
   });
 });
 
