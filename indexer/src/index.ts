@@ -6,7 +6,15 @@ import {
 import { createServer, type Server } from "node:http";
 import { pathToFileURL } from "node:url";
 import { Registry, Counter, Gauge, collectDefaultMetrics } from "prom-client";
-import { prisma, findCursor, seedCursor, setCursor, type Db } from "./db.js";
+import {
+  prisma,
+  findCursor,
+  seedCursor,
+  setCursor,
+  findNetworkPassphrase,
+  setNetworkPassphrase,
+  type Db,
+} from "./db.js";
 import {
   decodeContractCreation,
   decodeInvocation,
@@ -48,6 +56,10 @@ const STORAGE_HISTORY_RETENTION_LEDGERS =
   process.env.STORAGE_HISTORY_RETENTION_LEDGERS === undefined
     ? null
     : requirePositiveInt("STORAGE_HISTORY_RETENTION_LEDGERS", 1);
+const STORAGE_PRUNE_INTERVAL_MS = requirePositiveInt(
+  "STORAGE_PRUNE_INTERVAL_MS",
+  300_000
+); // 5 minutes default
 const HEALTH_PORT = requirePositiveInt("HEALTH_PORT", 8080);
 const MAX_LEDGER_LAG = requirePositiveInt("HEALTH_MAX_LEDGER_LAG", 60);
 const BACKOFF_BASE_MS = 1_000;
@@ -228,7 +240,8 @@ async function withRetry<T>(
 
 export async function processTransaction(
   tx: rpc.Api.TransactionInfo,
-  db: Db = prisma
+  db: Db = prisma,
+  applicationOrder?: number
 ): Promise<void> {
   const createdAt = new Date(tx.createdAt * 1000);
   const invocations = decodeInvocation(tx.envelopeXdr);
@@ -242,6 +255,7 @@ export async function processTransaction(
           txHash: tx.txHash,
           opIndex: inv.opIndex,
           ledger: tx.ledger,
+          applicationOrder,
           createdAt,
           contractId: inv.contractId,
           functionName: inv.functionName,
@@ -335,6 +349,9 @@ export async function processTransaction(
           value: e.value,
           txHash: tx.txHash,
           ledger: tx.ledger,
+          applicationOrder,
+          opIndex: e.opIndex,
+          eventIndex: e.eventIndex,
           createdAt,
         })),
       })
@@ -453,8 +470,8 @@ export async function commitPage(
 ): Promise<void> {
   await client.$transaction(
     async (db) => {
-      for (const tx of transactions) {
-        await processTransaction(tx, db);
+      for (let i = 0; i < transactions.length; i++) {
+        await processTransaction(transactions[i], db, i);
       }
       if (progress.gap) {
         await db.indexerGap.create({ data: progress.gap });
@@ -492,10 +509,49 @@ export async function pruneStorageHistory(
   `;
 }
 
+/** Delete bounded batches of old TTL history, keeping only the latest TTL per key. */
+export async function pruneTtlHistory(
+  currentLedger: number,
+  retentionLedgers: number,
+  db: Pick<typeof prisma, "$executeRaw"> = prisma
+): Promise<number> {
+  const cutoff = Math.max(0, currentLedger - retentionLedgers);
+  if (cutoff === 0) return 0;
+  return db.$executeRaw`
+    WITH candidates AS (
+      SELECT older.id FROM "TtlChange" older
+      WHERE older.ledger < ${cutoff}
+        AND EXISTS (
+          SELECT 1 FROM "TtlChange" newer
+          WHERE newer."keyHash" = older."keyHash"
+            AND (newer.ledger > older.ledger OR
+              (newer.ledger = older.ledger AND newer.id > older.id))
+        )
+      ORDER BY older.ledger, older.id
+      LIMIT 1000
+    )
+    DELETE FROM "TtlChange" WHERE id IN (SELECT id FROM candidates)
+  `;
+}
+
 async function main(): Promise<void> {
   // Validate only at process startup; unit tests import this module without RPC.
   server = new rpc.Server(requireEnv("SOROBAN_RPC_URL"), { timeout: 10_000 });
   const network = await server.getHealth();
+
+  // Check network passphrase matches stored value
+  const networkPassphrase = server.getNetworkPassphrase();
+  const storedPassphrase = await findNetworkPassphrase();
+  if (storedPassphrase && storedPassphrase !== networkPassphrase) {
+    console.error(
+      `[indexer] fatal: network passphrase mismatch. Database was indexed against "${storedPassphrase}" but RPC is on "${networkPassphrase}"`
+    );
+    process.exit(1);
+  }
+  if (!storedPassphrase) {
+    await setNetworkPassphrase(networkPassphrase);
+  }
+
   const existing = await findCursor();
   if (existing && process.env.INDEXER_START_LEDGER) {
     console.warn(
@@ -520,6 +576,7 @@ async function main(): Promise<void> {
   process.once("SIGINT", requestShutdown);
 
   let consecutiveFailures = 0;
+  let lastPruneTime = Date.now();
   while (!stopping) {
     let delayMs = 0;
     try {
@@ -528,6 +585,7 @@ async function main(): Promise<void> {
       if (stopping) break;
 
       let caughtUp = true;
+      let shouldPrune = false;
       if (cursor < latestNow.sequence || paginationCursor) {
         const page = await fetchPage(
           cursor,
@@ -550,14 +608,28 @@ async function main(): Promise<void> {
         if (page.transactions.length > 0) {
           metricLedgersProcessed.inc();
         }
+        shouldPrune = page.transactions.length >= PAGE_LIMIT;
       }
-      if (STORAGE_HISTORY_RETENTION_LEDGERS !== null && !paginationCursor) {
+      const now = Date.now();
+      const shouldPruneByTime = now - lastPruneTime >= STORAGE_PRUNE_INTERVAL_MS;
+      if (
+        STORAGE_HISTORY_RETENTION_LEDGERS !== null &&
+        !paginationCursor &&
+        (shouldPruneByTime || shouldPrune)
+      ) {
         const pruned = await pruneStorageHistory(
           cursor,
           STORAGE_HISTORY_RETENTION_LEDGERS
         );
         if (pruned > 0)
           console.log(`[indexer] pruned ${pruned} old storage history rows`);
+        const prunedTtl = await pruneTtlHistory(
+          cursor,
+          STORAGE_HISTORY_RETENTION_LEDGERS
+        );
+        if (prunedTtl > 0)
+          console.log(`[indexer] pruned ${prunedTtl} old TTL history rows`);
+        lastPruneTime = now;
       }
       consecutiveFailures = 0;
       health.lastPollFailed = false;

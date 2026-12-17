@@ -8,17 +8,26 @@ Closes #
 
 Run the checks for the parts you touched. CI runs the same commands.
 
+**Shared Package** (`packages/scval-display/`)
+
+- [ ] `npm install`
+- [ ] `npm run build`
+- [ ] `npm test`
+
 **Frontend** (`frontend/`)
 
-- [ ] `npx tsc --noEmit`
+- [ ] `npm run format:check`
 - [ ] `npm run lint`
+- [ ] `npx tsc --noEmit`
 - [ ] `npm test`
 - [ ] `npm run build`
 
 **Indexer** (`indexer/`)
 
-- [ ] `npx prisma generate`
+- [ ] `npm run format:check`
+- [ ] `npm run lint`
 - [ ] `npx tsc --noEmit`
+- [ ] `npx prisma generate`
 - [ ] `npm test`
 - [ ] `npm run build`
 

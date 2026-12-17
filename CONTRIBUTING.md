@@ -2,6 +2,11 @@
 
 Thank you for helping build better Stellar tooling!
 
+## Prerequisites
+
+- Node.js 20 (see `.nvmrc`)
+- Rust toolchain (for contract contributions)
+
 ## How to Contribute
 
 1. Fork the repository
@@ -19,23 +24,36 @@ Thank you for helping build better Stellar tooling!
 
 ## Project Structure
 
-| Directory    | Description                         |
-| ------------ | ----------------------------------- |
-| `frontend/`  | Next.js explorer UI                 |
-| `indexer/`   | Event indexer (TypeScript + Prisma) |
-| `contracts/` | Soroban smart contracts (Rust)      |
+| Directory      | Description                                |
+| -------------- | ------------------------------------------ |
+| `frontend/`    | Next.js explorer UI                        |
+| `indexer/`     | Event indexer (TypeScript + Prisma)        |
+| `contracts/`   | Soroban smart contracts (Rust)             |
+| `packages/`    | Shared packages, including `scval-display` |
 
-## Commands
+## Running Checks Locally
+
+Before submitting a pull request, run all the checks that CI runs for the components you touched:
+
+### Shared Package (`packages/scval-display/`)
+
+```bash
+cd packages/scval-display
+npm install
+npm run build      # Build the package
+npm test           # Run tests
+```
 
 ### Frontend (`frontend/`)
 
 ```bash
 cd frontend
 npm install
-npm run dev        # Start dev server
-npm run lint       # Run linter
-npm run test       # Run tests
-npm run build      # Production build
+npm run format:check  # Check code formatting
+npm run lint          # Run linter
+npx tsc --noEmit      # Type check
+npm test              # Run tests
+npm run build         # Production build
 ```
 
 ### Indexer (`indexer/`)
@@ -43,28 +61,30 @@ npm run build      # Production build
 ```bash
 cd indexer
 npm install
-npm run dev             # Start indexer in watch mode
-npm run test            # Run tests
-npm run prisma:generate # Generate Prisma client
-npm run prisma:migrate  # Run database migrations
-npm run build           # Compile TypeScript
-npm run start           # Run compiled output
+npm run format:check      # Check code formatting
+npm run lint              # Run linter
+npx tsc --noEmit          # Type check
+npx prisma generate       # Generate Prisma client
+npm test                  # Run tests
+npm run build             # Compile TypeScript
 ```
 
 ### Contracts (`contracts/`)
 
 ```bash
 cd contracts
-cargo build         # Build contracts
-cargo test          # Run contract tests
+cargo fmt --all -- --check    # Check code formatting
+cargo clippy --all-targets -- -D warnings  # Lint
+cargo test                    # Run tests
+cargo build --release --target wasm32v1-none  # Build WASM
 ```
 
-## Code Style
+## Docker Compose
 
-Run the linter before submitting:
+If you modified `docker-compose.yml` or a Dockerfile:
 
 ```bash
-cd frontend && npm run lint
+docker compose config --quiet
 ```
 
 ## Issues

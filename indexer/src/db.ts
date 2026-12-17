@@ -73,9 +73,10 @@ export async function setBackfillCursor(
   toLedger: number,
   lastLedger: number,
   paginationCursor: string | null,
-  completed: boolean
+  completed: boolean,
+  db: Db = prisma
 ): Promise<void> {
-  await prisma.backfillCursor.upsert({
+  await db.backfillCursor.upsert({
     where: { id: 1 },
     update: { lastLedger, paginationCursor, completed },
     create: {
@@ -86,5 +87,20 @@ export async function setBackfillCursor(
       paginationCursor,
       completed,
     },
+  });
+}
+
+export async function findNetworkPassphrase(): Promise<string | null> {
+  const record = await prisma.indexerNetwork.findUnique({ where: { id: 1 } });
+  return record?.networkPassphrase ?? null;
+}
+
+export async function setNetworkPassphrase(
+  networkPassphrase: string
+): Promise<void> {
+  await prisma.indexerNetwork.upsert({
+    where: { id: 1 },
+    update: { networkPassphrase },
+    create: { id: 1, networkPassphrase },
   });
 }

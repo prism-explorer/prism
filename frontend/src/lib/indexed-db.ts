@@ -111,16 +111,16 @@ export async function getIndexedInvocations(
 ): Promise<HistoryPage<IndexedInvocation>> {
   if (!isIndexerConfigured()) return { items: [], nextCursor: null };
   const { rows } = await getPool().query(
-    `SELECT id, "txHash", ledger, "createdAt", "functionName", args, successful, "sourceAccount"
+    `SELECT id, "txHash", ledger, "createdAt", "functionName", args, successful, "sourceAccount", "applicationOrder", "opIndex"
      FROM "Invocation"
      WHERE "contractId" = $1
-       AND ($2::int IS NULL OR (ledger, id) < ($2::int, $3::text))
+       AND ($2::int IS NULL OR (ledger, "applicationOrder", "opIndex", id) < ($2::int, $3::int, $4::int, $5::text))
      ORDER BY ledger DESC,
-              split_part("eventId", '-', 3)::int DESC,
-              split_part("eventId", '-', 2)::int DESC,
+              "applicationOrder" DESC NULLS LAST,
+              "opIndex" DESC,
               id DESC
-     LIMIT $4`,
-    [contractId, before?.ledger ?? null, before?.id ?? null, limit + 1]
+     LIMIT $6`,
+    [contractId, before?.ledger ?? null, before?.applicationOrder ?? null, before?.opIndex ?? null, before?.id ?? null, limit + 1]
   );
   const page = takePage(rows, limit);
   return {
@@ -196,10 +196,10 @@ export async function getIndexedTransactionEvents(
 ): Promise<(IndexedEvent & { contractId: string })[] | null> {
   if (!isIndexerConfigured()) return null;
   const { rows } = await getPool().query(
-    `SELECT id, "eventId", "contractId", type, topic, value, ledger, "createdAt"
+    `SELECT id, "eventId", "contractId", type, topic, value, ledger, "createdAt", "opIndex", "eventIndex"
      FROM "ContractEventRecord"
      WHERE "txHash" = $1
-     ORDER BY ledger, id`,
+     ORDER BY ledger, "opIndex", "eventIndex"`,
     [txHash]
   );
   return rows.map((r) => ({
@@ -220,13 +220,13 @@ export async function getIndexedEvents(
 ): Promise<HistoryPage<IndexedEvent>> {
   if (!isIndexerConfigured()) return { items: [], nextCursor: null };
   const { rows } = await getPool().query(
-    `SELECT id, "eventId", type, topic, value, "txHash", ledger, "createdAt"
+    `SELECT id, "eventId", type, topic, value, "txHash", ledger, "createdAt", "applicationOrder", "opIndex", "eventIndex"
      FROM "ContractEventRecord"
      WHERE "contractId" = $1
-       AND ($2::int IS NULL OR (ledger, id) < ($2::int, $3::text))
-     ORDER BY ledger DESC, id DESC
-     LIMIT $4`,
-    [contractId, before?.ledger ?? null, before?.id ?? null, limit + 1]
+       AND ($2::int IS NULL OR (ledger, "applicationOrder", "opIndex", "eventIndex", id) < ($2::int, $3::int, $4::int, $5::int, $6::text))
+     ORDER BY ledger DESC, "applicationOrder" DESC NULLS LAST, "opIndex" DESC, "eventIndex" DESC, id DESC
+     LIMIT $7`,
+    [contractId, before?.ledger ?? null, before?.applicationOrder ?? null, before?.opIndex ?? null, before?.eventIndex ?? null, before?.id ?? null, limit + 1]
   );
   const page = takePage(rows, limit);
   return {

@@ -10,6 +10,9 @@ export const MAX_PAGE_SIZE = 100;
 export interface HistoryCursor {
   ledger: number;
   id: string;
+  applicationOrder?: number | null;
+  opIndex?: number | null;
+  eventIndex?: number | null;
 }
 
 export interface PageRequest {
@@ -24,9 +27,15 @@ export interface HistoryPage<T> {
 }
 
 export function encodeCursor(cursor: HistoryCursor): string {
-  return Buffer.from(JSON.stringify([cursor.ledger, cursor.id])).toString(
-    "base64url"
-  );
+  return Buffer.from(
+    JSON.stringify([
+      cursor.ledger,
+      cursor.id,
+      cursor.applicationOrder ?? null,
+      cursor.opIndex ?? null,
+      cursor.eventIndex ?? null,
+    ])
+  ).toString("base64url");
 }
 
 function decodeCursor(raw: string): HistoryCursor | null {
@@ -34,12 +43,14 @@ function decodeCursor(raw: string): HistoryCursor | null {
     const parsed: unknown = JSON.parse(
       Buffer.from(raw, "base64url").toString("utf8")
     );
-    if (
-      Array.isArray(parsed) &&
-      Number.isInteger(parsed[0]) &&
-      typeof parsed[1] === "string"
-    ) {
-      return { ledger: parsed[0], id: parsed[1] };
+    if (Array.isArray(parsed) && Number.isInteger(parsed[0]) && typeof parsed[1] === "string") {
+      return {
+        ledger: parsed[0],
+        id: parsed[1],
+        applicationOrder: typeof parsed[2] === "number" ? parsed[2] : null,
+        opIndex: typeof parsed[3] === "number" ? parsed[3] : null,
+        eventIndex: typeof parsed[4] === "number" ? parsed[4] : null,
+      };
     }
   } catch {
     // Not base64url JSON: handled below like any other malformed cursor.
@@ -71,6 +82,9 @@ export function parsePageRequest(
 interface PagedRow {
   ledger: number;
   id: string;
+  applicationOrder?: number | null;
+  opIndex?: number | null;
+  eventIndex?: number | null;
 }
 
 /**
@@ -86,6 +100,12 @@ export function takePage<R extends PagedRow>(
   const last = page[limit - 1];
   return {
     rows: page,
-    nextCursor: encodeCursor({ ledger: last.ledger, id: last.id }),
+    nextCursor: encodeCursor({
+      ledger: last.ledger,
+      id: last.id,
+      applicationOrder: last.applicationOrder ?? null,
+      opIndex: last.opIndex ?? null,
+      eventIndex: last.eventIndex ?? null,
+    }),
   };
 }

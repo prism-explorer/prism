@@ -23,6 +23,9 @@ services:
       DATABASE_URL: postgresql://prism:${POSTGRES_PASSWORD:-prism}@postgres:5432/prism
       SOROBAN_RPC_URL: ${NEXT_PUBLIC_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}
       POLL_INTERVAL_MS: "5000"
+      STORAGE_HISTORY_RETENTION_LEDGERS: ${STORAGE_HISTORY_RETENTION_LEDGERS:-}
+      INDEXER_START_LEDGER: ${INDEXER_START_LEDGER:-}
+      HEALTH_MAX_LEDGER_LAG: ${HEALTH_MAX_LEDGER_LAG:-}
     healthcheck:
       test:
         [
@@ -44,6 +47,8 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      args:
+        - ENABLE_HSTS=${ENABLE_HSTS:-}
     environment:
       NEXT_PUBLIC_NETWORK: ${NEXT_PUBLIC_NETWORK:-testnet}
       NEXT_PUBLIC_HORIZON_URL: ${NEXT_PUBLIC_HORIZON_URL:-https://horizon-testnet.stellar.org}

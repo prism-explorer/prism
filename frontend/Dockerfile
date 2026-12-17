@@ -14,6 +14,7 @@ RUN npm ci
 
 FROM node:20-alpine AS builder
 WORKDIR /app/frontend
+ARG ENABLE_HSTS
 COPY --from=deps /app/frontend/node_modules ./node_modules
 COPY frontend/ ./
 ENV NEXT_TELEMETRY_DISABLED=1

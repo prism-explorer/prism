@@ -14,6 +14,7 @@ export interface DecodedInvocation {
   functionName: string;
   args: unknown;
   opIndex: number;
+  applicationOrder?: number;
 }
 
 function unwrapTx(envelope: xdr.TransactionEnvelope) {
@@ -29,17 +30,21 @@ export function decodeInvocation(
   try {
     const tx = unwrapTx(envelope);
     for (let opIndex = 0; opIndex < tx.operations().length; opIndex++) {
-      const op = tx.operations()[opIndex];
-      if (op.body().switch().name !== "invokeHostFunction") continue;
-      const hostFn = op.body().invokeHostFunctionOp().hostFunction();
-      if (hostFn.switch().name !== "hostFunctionTypeInvokeContract") continue;
-      const invoke = hostFn.invokeContract();
-      invocations.push({
-        contractId: Address.fromScAddress(invoke.contractAddress()).toString(),
-        functionName: invoke.functionName().toString(),
-        args: invoke.args().map(scValToDisplay),
-        opIndex,
-      });
+      try {
+        const op = tx.operations()[opIndex];
+        if (op.body().switch().name !== "invokeHostFunction") continue;
+        const hostFn = op.body().invokeHostFunctionOp().hostFunction();
+        if (hostFn.switch().name !== "hostFunctionTypeInvokeContract") continue;
+        const invoke = hostFn.invokeContract();
+        invocations.push({
+          contractId: Address.fromScAddress(invoke.contractAddress()).toString(),
+          functionName: invoke.functionName().toString(),
+          args: invoke.args().map(scValToDisplay),
+          opIndex,
+        });
+      } catch (err) {
+        console.warn(`Failed to decode operation at index ${opIndex}:`, err);
+      }
     }
     return invocations;
   } catch {
@@ -106,7 +111,7 @@ export interface DecodedStorageChange {
   keyDisplay: string;
   keyXdr: string;
   valueDisplay: string | null;
-  changeType: "created" | "updated" | "removed" | "state";
+  changeType: "created" | "updated" | "removed" | "state" | "restored";
   keyHash?: string;
   opIndex: number;
 }
@@ -136,6 +141,7 @@ function contractDataKeyHash(cd: {
 export interface DecodedTtlChange {
   keyHash: string;
   liveUntilLedger: number | null;
+  changeType?: "created" | "updated" | "removed" | "restored";
 }
 
 /** TTL ledger entries carry the hash of their corresponding contract-data key. */
@@ -155,6 +161,7 @@ export function extractTtlChanges(
           changes.push({
             keyHash: Buffer.from(key.ttl().keyHash()).toString("hex"),
             liveUntilLedger: null,
+            changeType: "removed",
           });
         }
         continue;
@@ -164,12 +171,21 @@ export function extractTtlChanges(
           ? change.created()
           : kind === "ledgerEntryUpdated"
             ? change.updated()
-            : null;
+            : kind === "ledgerEntryRestored"
+              ? change.restored()
+              : null;
       if (!entry || entry.data().switch().name !== "ttl") continue;
       const ttl = entry.data().ttl();
+      const changeType =
+        kind === "ledgerEntryCreated"
+          ? "created"
+          : kind === "ledgerEntryUpdated"
+            ? "updated"
+            : "restored";
       changes.push({
         keyHash: Buffer.from(ttl.keyHash()).toString("hex"),
         liveUntilLedger: ttl.liveUntilLedgerSeq(),
+        changeType,
       });
     }
   }
@@ -213,7 +229,9 @@ export function extractStorageChanges(
             ? change.updated()
             : kind === "ledgerEntryState"
               ? change.state()
-              : null;
+              : kind === "ledgerEntryRestored"
+                ? change.restored()
+                : null;
       if (!entry) continue;
 
       const data = entry.data();
@@ -226,7 +244,9 @@ export function extractStorageChanges(
           ? "created"
           : kind === "ledgerEntryUpdated"
             ? "updated"
-            : "state";
+            : kind === "ledgerEntryRestored"
+              ? "restored"
+              : "state";
       const contractId = Address.fromScAddress(cd.contract()).toString();
 
       if (isInstanceKey) {
@@ -306,6 +326,9 @@ export interface DecodedEvent {
   type: string;
   topic: string[];
   value: string;
+  opIndex?: number;
+  eventIndex?: number;
+  applicationOrder?: number;
 }
 
 /**
@@ -364,6 +387,8 @@ function decodeEvent(
       type: event.type().name,
       topic: body.topics().map(scValToDisplay),
       value: scValToDisplay(body.data()),
+      opIndex,
+      eventIndex,
     },
   ];
 }
