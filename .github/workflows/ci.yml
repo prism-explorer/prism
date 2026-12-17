@@ -17,6 +17,20 @@ jobs:
   frontend:
     name: Frontend Type Check & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: prism
+          POSTGRES_PASSWORD: prism
+          POSTGRES_DB: prism
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prism"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: frontend
@@ -30,10 +44,16 @@ jobs:
       - run: npm ci && npm run build && npm test
         working-directory: packages/scval-display
       - run: npm ci
+      - name: Apply indexer migrations
+        run: node scripts/apply-indexer-migrations.mjs
+        env:
+          DATABASE_URL: postgresql://prism:prism@localhost:5432/prism
       - run: npm run format:check
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm run test:coverage
+        env:
+          DATABASE_URL: postgresql://prism:prism@localhost:5432/prism
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-coverage
