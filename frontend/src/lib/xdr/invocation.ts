@@ -229,8 +229,9 @@ function bytesToHex(bytes: Iterable<number>): string {
 
 /**
  * Label a ledger key for the footprint list. Contract data gets its contract
- * and storage key; WASM code gets its hash; other key kinds fall back to the
- * XDR arm name so an unfamiliar entry is still visible.
+ * and storage key; WASM code gets its hash; account keys are named; trustline
+ * keys show the asset and account; other key kinds fall back to the XDR arm
+ * name so an unfamiliar entry is still visible.
  */
 function ledgerKeyLabel(key: xdr.LedgerKey): string {
   const kind = key.switch().name;
@@ -238,10 +239,37 @@ function ledgerKeyLabel(key: xdr.LedgerKey): string {
     if (kind === "contractData") {
       const data = key.contractData();
       const contract = Address.fromScAddress(data.contract()).toString();
-      return `${contract} — ${scValToDisplay(data.key())}`;
+      return `${contract} / ${scValToDisplay(data.key())}`;
     }
     if (kind === "contractCode") {
-      return `code ${bytesToHex(key.contractCode().hash())}`;
+      return `wasm ${bytesToHex(key.contractCode().hash())}`;
+    }
+    if (kind === "account") {
+      return Address.account(
+        Buffer.from(key.account().accountId().ed25519())
+      ).toString();
+    }
+    if (kind === "trustline") {
+      const trustLine: any = key.trustLine();
+      const asset: any = trustLine.asset;
+      let code: string;
+      switch (asset.switch().name) {
+        case "assetTypeNative":
+          code = "native";
+          break;
+        case "assetTypeCreditAlphanum4":
+          code = asset.alphaNum4().toString();
+          break;
+        case "assetTypeCreditAlphanum12":
+          code = asset.alphaNum12().toString();
+          break;
+        case "assetTypePoolShare":
+          code = "pool";
+          break;
+        default:
+          code = asset.switch().name;
+      }
+      return `${code} : ${Address.account(Buffer.from(trustLine.accountId().ed25519())).toString()}`;
     }
   } catch {
     // A malformed or newer key still gets a label rather than crashing the page.

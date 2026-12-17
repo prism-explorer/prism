@@ -122,6 +122,28 @@ export function describeLedgerKey(key: xdr.LedgerKey): string {
         Buffer.from(key.account().accountId().ed25519())
       ).toString();
     }
+    if (type === "trustline") {
+      const trustLine: any = key.trustLine();
+      const asset: any = trustLine.asset;
+      let code: string;
+      switch (asset.switch().name) {
+        case "assetTypeNative":
+          code = "native";
+          break;
+        case "assetTypeCreditAlphanum4":
+          code = asset.alphaNum4().toString();
+          break;
+        case "assetTypeCreditAlphanum12":
+          code = asset.alphaNum12().toString();
+          break;
+        case "assetTypePoolShare":
+          code = "pool";
+          break;
+        default:
+          code = asset.switch().name;
+      }
+      return `${code} : ${Address.account(Buffer.from(trustLine.accountId().ed25519())).toString()}`;
+    }
     return type;
   } catch {
     return key.switch().name;

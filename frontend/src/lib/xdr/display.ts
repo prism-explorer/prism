@@ -6,6 +6,25 @@ import { decodeScVal, scValToDisplay } from "@prism/scval-display";
 export { decodeScVal, scValToDisplay };
 
 /**
+ * Get a human-readable code for a trustline asset.
+ * Handles native, alphanumeric4, alphanumeric12, and pool share assets.
+ */
+export function getTrustLineAssetCode(asset: xdr.TrustLineAsset): string {
+  switch (asset.switch().name) {
+    case "assetTypeNative":
+      return "native";
+    case "assetTypeCreditAlphanum4":
+      return asset.alphaNum4().toString();
+    case "assetTypeCreditAlphanum12":
+      return asset.alphaNum12().toString();
+    case "assetTypePoolShare":
+      return "pool";
+    default:
+      return asset.switch().name;
+  }
+}
+
+/**
  * The ScVal kind of a value as a short tag, e.g. "u32", "symbol", "address".
  * Kept apart from scValToDisplay so the compact string stays the same for tables.
  */

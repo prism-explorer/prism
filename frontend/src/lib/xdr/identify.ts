@@ -312,6 +312,36 @@ function ledgerKeyFields(key: xdr.LedgerKey): XdrField[] {
           key.account().accountId().ed25519()
         ),
       });
+    } else if (kind === "trustline") {
+      const trustLine: any = key.trustLine();
+      const asset: any = trustLine.asset;
+      let code: string;
+      switch (asset.switch().name) {
+        case "assetTypeNative":
+          code = "native";
+          break;
+        case "assetTypeCreditAlphanum4":
+          code = asset.alphaNum4().toString();
+          break;
+        case "assetTypeCreditAlphanum12":
+          code = asset.alphaNum12().toString();
+          break;
+        case "assetTypePoolShare":
+          code = "pool";
+          break;
+        default:
+          code = asset.switch().name;
+      }
+      fields.push({
+        label: "Asset",
+        value: code,
+      });
+      fields.push({
+        label: "Account",
+        value: StrKey.encodeEd25519PublicKey(
+          Buffer.from(trustLine.accountId().ed25519())
+        ),
+      });
     }
   } catch {
     // Fall through to just the key type.
