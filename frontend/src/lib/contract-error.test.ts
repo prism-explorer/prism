@@ -35,6 +35,26 @@ describe("describeContractError", () => {
     );
   });
 
+  it("carries the matched case's doc comment, not the enum's", () => {
+    const withCaseDocs: ContractTypeDef[] = [
+      {
+        kind: "error",
+        name: "Error",
+        doc: "Everything showcase can refuse to do.",
+        cases: [
+          { name: "AlreadyInitialized", value: 1, doc: "Init already ran." },
+          { name: "NoteTooLong", value: 3, doc: "The body is too long." },
+        ],
+      },
+    ];
+    expect(describeContractError("Error(Contract, #3)", withCaseDocs)?.doc).toBe(
+      "The body is too long."
+    );
+    expect(describeContractError("Error(Contract, #1)", withCaseDocs)?.doc).toBe(
+      "Init already ran."
+    );
+  });
+
   it("tolerates the spacing variations in host messages", () => {
     expect(describeContractError("Error(Contract,#1)", types)?.name).toBe(
       "Error::AlreadyInitialized"

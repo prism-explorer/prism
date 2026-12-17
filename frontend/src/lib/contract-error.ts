@@ -36,7 +36,11 @@ export function describeContractError(
     if (def.kind !== "error") continue;
     const found = def.cases.find((c) => c.value === code);
     if (found)
-      return { name: `${def.name}::${found.name}`, code, doc: def.doc };
+      return {
+        name: `${def.name}::${found.name}`,
+        code,
+        doc: found.doc || def.doc,
+      };
   }
   return null;
 }

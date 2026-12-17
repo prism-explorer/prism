@@ -162,25 +162,25 @@ export type ContractTypeDef =
       kind: "struct";
       name: string;
       doc?: string;
-      fields: { name: string; type: string }[];
+      fields: { name: string; type: string; doc?: string }[];
     }
   | {
       kind: "union";
       name: string;
       doc?: string;
-      cases: { name: string; types: string[] }[];
+      cases: { name: string; types: string[]; doc?: string }[];
     }
   | {
       kind: "enum";
       name: string;
       doc?: string;
-      cases: { name: string; value: number }[];
+      cases: { name: string; value: number; doc?: string }[];
     }
   | {
       kind: "error";
       name: string;
       doc?: string;
-      cases: { name: string; value: number }[];
+      cases: { name: string; value: number; doc?: string }[];
     };
 
 export interface ContractWasmInfo {

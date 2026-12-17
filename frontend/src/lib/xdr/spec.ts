@@ -89,25 +89,25 @@ export type ParsedTypeDef =
       kind: "struct";
       name: string;
       doc?: string;
-      fields: { name: string; type: string }[];
+      fields: { name: string; type: string; doc?: string }[];
     }
   | {
       kind: "union";
       name: string;
       doc?: string;
-      cases: { name: string; types: string[] }[];
+      cases: { name: string; types: string[]; doc?: string }[];
     }
   | {
       kind: "enum";
       name: string;
       doc?: string;
-      cases: { name: string; value: number }[];
+      cases: { name: string; value: number; doc?: string }[];
     }
   | {
       kind: "error";
       name: string;
       doc?: string;
-      cases: { name: string; value: number }[];
+      cases: { name: string; value: number; doc?: string }[];
     };
 
 /**
@@ -137,6 +137,7 @@ export function parseContractTypes(wasm: Buffer): ParsedTypeDef[] {
             fields: def.fields().map((field) => ({
               name: field.name().toString(),
               type: specTypeToString(field.type()),
+              doc: field.doc().toString() || undefined,
             })),
           });
           break;
@@ -152,8 +153,13 @@ export function parseContractTypes(wasm: Buffer): ParsedTypeDef[] {
                 ? {
                     name: unionCase.tupleCase().name().toString(),
                     types: unionCase.tupleCase().type().map(specTypeToString),
+                    doc: unionCase.tupleCase().doc().toString() || undefined,
                   }
-                : { name: unionCase.voidCase().name().toString(), types: [] }
+                : {
+                    name: unionCase.voidCase().name().toString(),
+                    types: [],
+                    doc: unionCase.voidCase().doc().toString() || undefined,
+                  }
             ),
           });
           break;
@@ -167,6 +173,7 @@ export function parseContractTypes(wasm: Buffer): ParsedTypeDef[] {
             cases: def.cases().map((enumCase) => ({
               name: enumCase.name().toString(),
               value: enumCase.value(),
+              doc: enumCase.doc().toString() || undefined,
             })),
           });
           break;
@@ -180,6 +187,7 @@ export function parseContractTypes(wasm: Buffer): ParsedTypeDef[] {
             cases: def.cases().map((errorCase) => ({
               name: errorCase.name().toString(),
               value: errorCase.value(),
+              doc: errorCase.doc().toString() || undefined,
             })),
           });
           break;

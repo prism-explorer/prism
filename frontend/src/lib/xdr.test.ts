@@ -1060,6 +1060,96 @@ describe("parseContractTypes", () => {
     });
   });
 
+  it("keeps doc comments on fields and cases", () => {
+    const struct = xdr.ScSpecEntry.scSpecEntryUdtStructV0(
+      new xdr.ScSpecUdtStructV0({
+        doc: "A stored note.",
+        lib: "",
+        name: "Note",
+        fields: [
+          new xdr.ScSpecUdtStructFieldV0({
+            doc: "Who wrote it.",
+            name: "author",
+            type: xdr.ScSpecTypeDef.scSpecTypeAddress(),
+          }),
+        ],
+      })
+    );
+    const union = xdr.ScSpecEntry.scSpecEntryUdtUnionV0(
+      new xdr.ScSpecUdtUnionV0({
+        doc: "",
+        lib: "",
+        name: "DataKey",
+        cases: [
+          xdr.ScSpecUdtUnionCaseV0.scSpecUdtUnionCaseVoidV0(
+            new xdr.ScSpecUdtUnionCaseVoidV0({
+              doc: "The admin key.",
+              name: "Admin",
+            })
+          ),
+          xdr.ScSpecUdtUnionCaseV0.scSpecUdtUnionCaseTupleV0(
+            new xdr.ScSpecUdtUnionCaseTupleV0({
+              doc: "A note key.",
+              name: "Note",
+              type: [xdr.ScSpecTypeDef.scSpecTypeSymbol()],
+            })
+          ),
+        ],
+      })
+    );
+    const enumEntry = xdr.ScSpecEntry.scSpecEntryUdtEnumV0(
+      new xdr.ScSpecUdtEnumV0({
+        doc: "",
+        lib: "",
+        name: "Level",
+        cases: [
+          new xdr.ScSpecUdtEnumCaseV0({
+            doc: "The low level.",
+            name: "Low",
+            value: 1,
+          }),
+        ],
+      })
+    );
+    const errorEntry = xdr.ScSpecEntry.scSpecEntryUdtErrorEnumV0(
+      new xdr.ScSpecUdtErrorEnumV0({
+        doc: "Everything it can refuse.",
+        lib: "",
+        name: "Error",
+        cases: [
+          new xdr.ScSpecUdtErrorEnumCaseV0({
+            doc: "Too long to store.",
+            name: "NoteTooLong",
+            value: 3,
+          }),
+        ],
+      })
+    );
+
+    const types = parseContractTypes(
+      wasmWithSpec([struct, union, enumEntry, errorEntry])
+    );
+    expect(types[0]).toMatchObject({
+      kind: "struct",
+      fields: [{ name: "author", doc: "Who wrote it." }],
+    });
+    expect(types[1]).toMatchObject({
+      kind: "union",
+      cases: [
+        { name: "Admin", doc: "The admin key." },
+        { name: "Note", doc: "A note key." },
+      ],
+    });
+    expect(types[2]).toMatchObject({
+      kind: "enum",
+      cases: [{ name: "Low", value: 1, doc: "The low level." }],
+    });
+    expect(types[3]).toMatchObject({
+      kind: "error",
+      cases: [{ name: "NoteTooLong", value: 3, doc: "Too long to store." }],
+    });
+  });
+
   it("reads type definitions alongside functions and events", () => {
     const wasm = wasmWithSpec([
       structEntry(),
