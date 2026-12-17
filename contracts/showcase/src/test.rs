@@ -38,6 +38,17 @@ fn init_is_rejected_twice() {
 }
 
 #[test]
+fn init_requires_the_admins_authorization() {
+    let env = Env::default();
+    let contract_id = env.register(Showcase, ());
+    let client = ShowcaseClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+
+    env.mock_auths(&[]);
+    assert!(client.try_init(&admin).is_err());
+}
+
+#[test]
 fn reads_before_init_report_not_initialized() {
     let env = Env::default();
     let contract_id = env.register(Showcase, ());
@@ -247,6 +258,19 @@ fn session_is_none_for_an_address_that_never_had_one() {
     let (client, _) = setup(&env);
 
     assert_eq!(client.session(&Address::generate(&env)), None);
+}
+
+#[test]
+fn start_session_caps_the_session_length() {
+    let env = Env::default();
+    let (client, _) = setup(&env);
+    let who = Address::generate(&env);
+
+    client.start_session(&who, &(DAY_IN_LEDGERS * 7));
+    assert!(client.session(&who).is_some());
+
+    let result = client.try_start_session(&who, &(DAY_IN_LEDGERS * 7 + 1));
+    assert_eq!(result, Err(Ok(Error::SessionTooLong)));
 }
 
 #[test]

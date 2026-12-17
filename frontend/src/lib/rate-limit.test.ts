@@ -98,7 +98,7 @@ describe("rateLimit", () => {
 });
 
 // Issue #27 — TRUST_PROXY-controlled X-Forwarded-For
-describe("getClientKey (#27)", () => {
+describe("getClientKey (#27, #527)", () => {
   afterEach(() => {
     delete process.env.TRUST_PROXY;
   });
@@ -119,15 +119,39 @@ describe("getClientKey (#27)", () => {
     expect(getClientKey(req)).toBe("direct");
   });
 
-  it("returns the first forwarded IP when TRUST_PROXY=1", () => {
+  it("counts trusted proxy hops from the right with TRUST_PROXY=1", () => {
     process.env.TRUST_PROXY = "1";
-    const req = makeReq({ "x-forwarded-for": "5.6.7.8, 10.0.0.1" });
+    const req = makeReq({ "x-forwarded-for": "1.2.3.4, 9.9.9.9" });
+    expect(getClientKey(req)).toBe("9.9.9.9");
+  });
+
+  it("counts trusted proxy hops from the right with TRUST_PROXY=2", () => {
+    process.env.TRUST_PROXY = "2";
+    const req = makeReq({ "x-forwarded-for": "1.2.3.4, 5.6.7.8, 9.9.9.9" });
     expect(getClientKey(req)).toBe("5.6.7.8");
+  });
+
+  it("treats TRUST_PROXY=true as 1 hop", () => {
+    process.env.TRUST_PROXY = "true";
+    const req = makeReq({ "x-forwarded-for": "1.2.3.4, 9.9.9.9" });
+    expect(getClientKey(req)).toBe("9.9.9.9");
+  });
+
+  it("returns 'direct' when TRUST_PROXY exceeds the number of forwarded IPs", () => {
+    process.env.TRUST_PROXY = "2";
+    const req = makeReq({ "x-forwarded-for": "1.2.3.4" });
+    expect(getClientKey(req)).toBe("direct");
   });
 
   it("returns 'direct' when TRUST_PROXY=1 but the header is absent", () => {
     process.env.TRUST_PROXY = "1";
     expect(getClientKey(makeReq())).toBe("direct");
+  });
+
+  it("strips whitespace from X-Forwarded-For entries before parsing", () => {
+    process.env.TRUST_PROXY = "1";
+    const req = makeReq({ "x-forwarded-for": " 1.2.3.4 , 9.9.9.9 " });
+    expect(getClientKey(req)).toBe("9.9.9.9");
   });
 
   it("two requests with different spoofed headers share the same bucket when TRUST_PROXY is off", () => {

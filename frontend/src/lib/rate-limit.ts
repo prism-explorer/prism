@@ -237,19 +237,35 @@ export async function rateLimitAsync(
 }
 
 /**
+ * Parse TRUST_PROXY environment variable as a number of hops or boolean.
+ * Returns the number of trusted proxies (hops), or 0 if not set.
+ */
+function getTrustedProxyHops(): number {
+  const value = process.env.TRUST_PROXY;
+  if (!value || value === "false") return 0;
+  if (value === "true" || value === "1") return 1;
+  const num = parseInt(value, 10);
+  return Number.isNaN(num) || num < 0 ? 0 : num;
+}
+
+/**
  * Derive a stable client key from an HTTP request.
  *
  * `X-Forwarded-For` is a client-controlled header; any value it carries is
  * only trustworthy when a known, trusted reverse proxy set it. The
- * `TRUST_PROXY` environment variable opts in to that trust:
+ * `TRUST_PROXY` environment variable opts in to that trust with a hop count:
  *
- *   - `TRUST_PROXY=1` (or any non-empty, non-"false" string): use the first
- *     value from `X-Forwarded-For`. Set this only when a trusted proxy sits
- *     in front of this server and strips or rewrites the header itself.
- *   - `TRUST_PROXY` unset or `"false"` (the default): ignore the header.
+ *   - `TRUST_PROXY=1` (one trusted proxy): use the IP at position N-1 (second
+ *     from right), assuming the proxy appends to the header.
+ *   - `TRUST_PROXY=2` (two trusted proxies): use the IP at position N-2 (third
+ *     from right), and so on.
+ *   - `TRUST_PROXY=true` or unspecified: treated as `TRUST_PROXY=1`.
+ *   - `TRUST_PROXY` unset, empty, or `"false"` (the default): ignore the header.
  *     All requests share the key `"direct"` because the App Router does not
  *     expose the raw socket address. Deploy behind a trusted proxy and set
  *     `TRUST_PROXY=1` to get per-IP bucketing in production.
+ *
+ * Falls back to `"direct"` when the header has fewer entries than hops.
  */
 export function getClientKey(req: Request): string {
   return clientKeyFromHeaders(req.headers);
@@ -262,21 +278,22 @@ export function getClientKey(req: Request): string {
 export function clientKeyFromHeaders(headers: {
   get(name: string): string | null;
 }): string {
-  const trustProxy =
-    process.env.TRUST_PROXY !== undefined &&
-    process.env.TRUST_PROXY !== "" &&
-    process.env.TRUST_PROXY !== "false";
-
-  if (trustProxy) {
-    const forwarded = headers.get("x-forwarded-for");
-    const ip = forwarded?.split(",")[0]?.trim();
-    if (ip) return ip;
+  const hops = getTrustedProxyHops();
+  if (hops === 0) {
+    return "direct";
   }
 
-  // Without a trusted proxy the socket address is unavailable in App Router.
-  // Fall back to a single shared key rather than silently trusting a spoofed
-  // header — the per-scope limit still applies, just not per-IP.
-  return "direct";
+  const forwarded = headers.get("x-forwarded-for");
+  if (!forwarded) {
+    return "direct";
+  }
+
+  const ips = forwarded.split(",").map((ip) => ip.trim()).filter(Boolean);
+  if (ips.length < hops) {
+    return "direct";
+  }
+
+  return ips[ips.length - hops];
 }
 
 /**

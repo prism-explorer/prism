@@ -10,6 +10,7 @@ const DAY_IN_LEDGERS: u32 = 17_280;
 const PERSISTENT_THRESHOLD: u32 = DAY_IN_LEDGERS * 30;
 const PERSISTENT_EXTEND_TO: u32 = DAY_IN_LEDGERS * 90;
 const MAX_NOTE_LEN: u32 = 200;
+const MAX_SESSION_LEDGERS: u32 = DAY_IN_LEDGERS * 7;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -20,6 +21,7 @@ pub enum Error {
     NoteTooLong = 3,
     NoSuchNote = 4,
     Deliberate = 5,
+    SessionTooLong = 6,
 }
 
 #[contracttype]
@@ -121,6 +123,7 @@ impl Showcase {
         if env.storage().instance().has(&DataKey::Admin) {
             return Err(Error::AlreadyInitialized);
         }
+        admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Counter, &0u32);
         Initialized {
@@ -210,7 +213,10 @@ impl Showcase {
         Ok(())
     }
 
-    pub fn start_session(env: Env, who: Address, ledgers: u32) {
+    pub fn start_session(env: Env, who: Address, ledgers: u32) -> Result<(), Error> {
+        if ledgers > MAX_SESSION_LEDGERS {
+            return Err(Error::SessionTooLong);
+        }
         let key = DataKey::Session(who.clone());
         let expires_at = env.ledger().sequence().saturating_add(ledgers.max(1));
         env.storage().temporary().set(&key, &expires_at);
@@ -218,6 +224,7 @@ impl Showcase {
             .temporary()
             .extend_ttl(&key, ledgers.max(1), ledgers.max(1));
         SessionStarted { who, expires_at }.publish(&env);
+        Ok(())
     }
 
     pub fn session(env: Env, who: Address) -> Option<u32> {

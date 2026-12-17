@@ -25,10 +25,24 @@ admin-only upgrade.
   `BytesN<32>`, `Vec<T>`, `Map<K, V>`, `Option<T>`, struct returns, and a
   contract enum.
 - **Failure** — `boom()` always returns `Error::Deliberate`.
+- **Authorization** — `init()` requires the admin's authorization (see #541).
+  `delete_note()` and `upgrade()` are admin-only. This gives Prism a contract
+  to inspect authorization entries and their chain of control.
 - **Upgrades** — `upgrade(new_wasm_hash)` swaps the contract's code for Wasm
   already uploaded to the network, keeping its address and storage. Only the
   admin can call it. This gives the indexer's `__wasm_hash__` upgrade tracking
   a contract we control (see [Upgrade recipe](#upgrade-recipe)).
+
+### Showcase errors
+
+| Error | Code | Condition |
+| --- | --- | --- |
+| `AlreadyInitialized` | 1 | Called `init` more than once |
+| `NotInitialized` | 2 | Called a function before `init` |
+| `NoteTooLong` | 3 | Tried to write a note longer than 200 bytes |
+| `NoSuchNote` | 4 | Tried to read or delete a note that doesn't exist |
+| `Deliberate` | 5 | Called `boom()` (always fails) |
+| `SessionTooLong` | 6 | Called `start_session` with more than 7 days of ledgers |
 
 ## Local development
 

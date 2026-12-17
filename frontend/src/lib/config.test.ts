@@ -65,6 +65,55 @@ describe("resolveConfig", () => {
     const cfg = resolveConfig({ NEXT_PUBLIC_HORIZON_URL: "" });
     expect(cfg.horizonUrl).toBe("https://horizon-testnet.stellar.org");
   });
+
+  it("validates that NEXT_PUBLIC_SITE_URL has a supported scheme", () => {
+    expect(() =>
+      resolveConfig({ NEXT_PUBLIC_SITE_URL: "example.com" })
+    ).toThrow(/NEXT_PUBLIC_SITE_URL.*not a valid URL/);
+
+    expect(() =>
+      resolveConfig({ NEXT_PUBLIC_SITE_URL: "ftp://example.com" })
+    ).toThrow(/NEXT_PUBLIC_SITE_URL.*unsupported scheme/);
+  });
+
+  it("accepts valid NEXT_PUBLIC_SITE_URL with trailing slash", () => {
+    const cfg = resolveConfig({
+      NEXT_PUBLIC_SITE_URL: "https://example.com/",
+    });
+    expect(cfg.siteUrl).toBe("https://example.com/");
+  });
+
+  it("validates that NEXT_PUBLIC_HORIZON_URL has a supported scheme", () => {
+    expect(() =>
+      resolveConfig({
+        NEXT_PUBLIC_NETWORK: "testnet",
+        NEXT_PUBLIC_HORIZON_URL: "example.com",
+      })
+    ).toThrow(/NEXT_PUBLIC_HORIZON_URL.*not a valid URL/);
+
+    expect(() =>
+      resolveConfig({
+        NEXT_PUBLIC_NETWORK: "testnet",
+        NEXT_PUBLIC_HORIZON_URL: "ftp://example.com",
+      })
+    ).toThrow(/NEXT_PUBLIC_HORIZON_URL.*unsupported scheme/);
+  });
+
+  it("validates that NEXT_PUBLIC_SOROBAN_RPC_URL has a supported scheme", () => {
+    expect(() =>
+      resolveConfig({
+        NEXT_PUBLIC_NETWORK: "testnet",
+        NEXT_PUBLIC_SOROBAN_RPC_URL: "example.com",
+      })
+    ).toThrow(/NEXT_PUBLIC_SOROBAN_RPC_URL.*not a valid URL/);
+
+    expect(() =>
+      resolveConfig({
+        NEXT_PUBLIC_NETWORK: "testnet",
+        NEXT_PUBLIC_SOROBAN_RPC_URL: "ftp://example.com",
+      })
+    ).toThrow(/NEXT_PUBLIC_SOROBAN_RPC_URL.*unsupported scheme/);
+  });
 });
 
 describe("detectNetworkFromUrl", () => {

@@ -69,6 +69,25 @@ type EnvLike = Record<string, string | undefined>;
 
 const trimSlashes = (url: string): string => url.replace(/\/+$/, "");
 
+function validateUrl(value: string, varName: string): string {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new Error(
+        `${varName}="${value}" has unsupported scheme "${url.protocol}" (expected http: or https:)`
+      );
+    }
+    return value;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("unsupported scheme")) {
+      throw err;
+    }
+    throw new Error(
+      `${varName}="${value}" is not a valid URL (required for http: or https:)`
+    );
+  }
+}
+
 /**
  * Build the effective config from an environment.
  *
@@ -83,6 +102,7 @@ const trimSlashes = (url: string): string => url.replace(/\/+$/, "");
 export function resolveConfig(env: EnvLike): PrismConfig {
   const network = parseNetwork(env.NEXT_PUBLIC_NETWORK);
   const siteUrl = env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+  validateUrl(siteUrl, "NEXT_PUBLIC_SITE_URL");
 
   if (network === "local") {
     const missing: string[] = [];
@@ -99,6 +119,8 @@ export function resolveConfig(env: EnvLike): PrismConfig {
         `NEXT_PUBLIC_NETWORK=local requires ${missing.join(", ")} (a local network has no public defaults).`
       );
     }
+    validateUrl(horizonUrl, "NEXT_PUBLIC_HORIZON_URL");
+    validateUrl(sorobanRpcUrl, "NEXT_PUBLIC_SOROBAN_RPC_URL");
     return {
       network,
       networkPassphrase,
@@ -109,11 +131,15 @@ export function resolveConfig(env: EnvLike): PrismConfig {
   }
 
   const defaults = DEFAULT_ENDPOINTS[network];
+  const horizonUrl = env.NEXT_PUBLIC_HORIZON_URL || defaults.horizon;
+  const sorobanRpcUrl = env.NEXT_PUBLIC_SOROBAN_RPC_URL || defaults.rpc;
+  validateUrl(horizonUrl, "NEXT_PUBLIC_HORIZON_URL");
+  validateUrl(sorobanRpcUrl, "NEXT_PUBLIC_SOROBAN_RPC_URL");
   return {
     network,
     networkPassphrase: PUBLIC_PASSPHRASES[network],
-    horizonUrl: trimSlashes(env.NEXT_PUBLIC_HORIZON_URL || defaults.horizon),
-    sorobanRpcUrl: trimSlashes(env.NEXT_PUBLIC_SOROBAN_RPC_URL || defaults.rpc),
+    horizonUrl: trimSlashes(horizonUrl),
+    sorobanRpcUrl: trimSlashes(sorobanRpcUrl),
     siteUrl,
   };
 }
