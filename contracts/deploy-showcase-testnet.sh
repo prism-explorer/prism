@@ -15,14 +15,26 @@ fi
 
 ADMIN_ADDRESS="$(stellar keys address "$SOURCE_ACCOUNT")"
 
-echo "Building the showcase contract..."
+echo "Building the contracts..."
 stellar contract build
 
-echo "Deploying the showcase contract..."
-CONTRACT_ID="$(stellar contract deploy \
+echo "Uploading the showcase contract..."
+WASM_HASH="$(stellar contract upload \
   --wasm target/wasm32v1-none/release/prism_showcase.wasm \
   --source "$SOURCE_ACCOUNT" \
   --network "$NETWORK")"
+
+echo "Deploying the factory contract..."
+FACTORY_ID="$(stellar contract deploy \
+  --wasm target/wasm32v1-none/release/prism_factory.wasm \
+  --source "$SOURCE_ACCOUNT" \
+  --network "$NETWORK")"
+
+# The factory derives the showcase address from its own address and this
+# salt, so a fixed salt is fine: each run deploys a fresh factory.
+echo "Deploying the showcase contract through the factory..."
+CONTRACT_ID="$(stellar contract invoke --id "$FACTORY_ID" --source "$SOURCE_ACCOUNT" --network "$NETWORK" \
+  -- deploy --wasm-hash "$WASM_HASH" --salt 0000000000000000000000000000000000000000000000000000000000000000)"
 
 echo "Initializing and generating sample activity..."
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE_ACCOUNT" --network "$NETWORK" \
@@ -51,7 +63,8 @@ stellar contract invoke --id "$CALLER_ID" --source "$SOURCE_ACCOUNT" --network "
   -- write_showcase_note --showcase "$CONTRACT_ID" --author "$ADMIN_ADDRESS" --name nested --body "written via caller"
 
 echo "Caller contract ID: $CALLER_ID"
+echo "Factory contract ID: $FACTORY_ID"
 
 echo
-echo "Contract ID: $CONTRACT_ID"
+echo "Factory-deployed contract ID: $CONTRACT_ID"
 echo "Prism URL: ${PRISM_URL%/}/contract/$CONTRACT_ID"

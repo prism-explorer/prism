@@ -12,6 +12,7 @@ admin-only upgrade.
 | --- | --- |
 | [`showcase`](./showcase) | Instance, persistent, and temporary storage; typed map, vec, and single-value events; compound ABI values; and a deliberate error. |
 | [`caller`](./caller) | Nested cross-contract calls into showcase, including forwarded author authorization. |
+| [`factory`](./factory) | Deploys a contract from a nested call: `deploy(wasm_hash, salt)` returns the new contract's address. |
 
 ### What `showcase` exercises
 
@@ -93,8 +94,9 @@ committed so state changes are visible in review.
 ## Automated testnet deployment
 
 The deployment script creates and funds `prism-showcase` when that identity is
-missing, builds and deploys the WASM, initializes it, and invokes representative
-storage and event functions.
+missing, builds the contracts, uploads the showcase Wasm, deploys the factory,
+and deploys the showcase through the factory. It then initializes the
+factory-deployed contract and invokes representative storage and event functions.
 
 ```bash
 ./deploy-showcase-testnet.sh
@@ -104,10 +106,12 @@ Example output:
 
 ```text
 Creating and funding Stellar identity 'prism-showcase' on testnet...
-Building the showcase contract...
-Deploying the showcase contract...
+Building the contracts...
+Uploading the showcase contract...
+Deploying the factory contract...
+Deploying the showcase contract through the factory...
 Initializing and generating sample activity...
-Contract ID: CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+Factory-deployed contract ID: CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 Prism URL: https://prism-gules.vercel.app/contract/CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 ```
 
@@ -252,3 +256,15 @@ this allows Prism to inspect nested authorization trees. Run `cargo test`
 from `contracts/` to exercise both successful nested calls and rejection of
 an unauthorized nested write. The testnet deploy script deploys both contracts,
 invokes the companion, and prints the caller's contract ID.
+
+## Factory contract
+
+The `factory/` crate exposes `deploy(wasm_hash, salt)`. It deploys the Wasm
+identified by `wasm_hash` from the factory's own address, so one contract
+deploys another in a single transaction, and returns the new contract's
+address. The address is derived from the factory address and the salt, so
+reusing a salt fails once a contract exists there. The testnet deploy script
+uploads the showcase Wasm, deploys the factory, calls `deploy` with the
+showcase hash, and prints the factory-deployed contract's ID. Run
+`cargo test` from `contracts/` to exercise deployment, salt-derived
+addresses, and rejection of unknown Wasm hashes.
