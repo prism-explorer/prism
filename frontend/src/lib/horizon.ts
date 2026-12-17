@@ -312,6 +312,15 @@ export async function getNetworkPulse(): Promise<NetworkPulse> {
   );
   const records = data._embedded.records;
   const latest = records[0];
+  if (records.length < 2) {
+    return {
+      sequence: latest?.sequence ?? 0,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: latest?.operation_count ?? 0,
+      baseFee: latest?.base_fee_in_stroops ?? 0,
+    };
+  }
 
   // Average close times and transaction counts across all 10 ledgers
   let totalCloseTime = 0;
