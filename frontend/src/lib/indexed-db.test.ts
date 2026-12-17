@@ -1,11 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeAll, afterAll } from "vitest";
+import { Pool } from "pg";
 import {
   checkDatabaseHealth,
   isIndexerConfigured,
   poolConfigFromEnv,
+  getIndexedInvocationReturnValue,
+  getIndexedInvocations,
+  getIndexedContract,
+  getIndexedContractsByCreator,
+  getIndexedTransactionEvents,
+  getIndexedEvents,
+  getIndexedStorageEntries,
 } from "./indexed-db";
 
 const DATABASE_URL = "postgresql://prism:prism@db.example.com:5432/prism";
+const REAL_DATABASE_URL = process.env.DATABASE_URL;
 
 describe("poolConfigFromEnv", () => {
   it("keeps pg's defaults when nothing is configured", () => {
@@ -83,5 +92,56 @@ describe("isIndexerConfigured and checkDatabaseHealth", () => {
     } finally {
       if (originalUrl) process.env.DATABASE_URL = originalUrl;
     }
+  });
+});
+
+describe.skipIf(!REAL_DATABASE_URL)("indexed-db queries against real Postgres", () => {
+  let pool: Pool;
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: REAL_DATABASE_URL });
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("queries the Contract table successfully", async () => {
+    const result = await getIndexedContract("CABC123");
+    expect(typeof result).toBe("object");
+  });
+
+  it("queries the Invocation table for a transaction", async () => {
+    const result = await getIndexedInvocationReturnValue("abc123");
+    expect(typeof result).toBe("object");
+  });
+
+  it("queries invocations with pagination", async () => {
+    const result = await getIndexedInvocations("CABC123", { limit: 10 });
+    expect(result).toHaveProperty("items");
+    expect(result).toHaveProperty("nextCursor");
+    expect(Array.isArray(result.items)).toBe(true);
+  });
+
+  it("queries contracts by creator", async () => {
+    const result = await getIndexedContractsByCreator("GABC123");
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it("queries transaction events", async () => {
+    const result = await getIndexedTransactionEvents("abc123");
+    expect(typeof result).toBe("object");
+  });
+
+  it("queries contract events with pagination", async () => {
+    const result = await getIndexedEvents("CABC123", { limit: 10 });
+    expect(result).toHaveProperty("items");
+    expect(result).toHaveProperty("nextCursor");
+    expect(Array.isArray(result.items)).toBe(true);
+  });
+
+  it("queries storage entries", async () => {
+    const result = await getIndexedStorageEntries("CABC123");
+    expect(Array.isArray(result)).toBe(true);
   });
 });
