@@ -23,8 +23,8 @@ export default function SearchPage({ searchParams }: Props) {
       {query && (
         <p className="text-prism-muted mt-6 text-sm">
           No match for &quot;{query}&quot;. Try a transaction hash, a contract
-          ID (starts with C), an account address (starts with G), or a ledger
-          sequence number.
+          ID (starts with C), an account address (starts with G), a muxed
+          address (starts with M), a ledger sequence number, or native/XLM/CODE:ISSUER.
         </p>
       )}
     </div>
