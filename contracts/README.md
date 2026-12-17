@@ -25,6 +25,12 @@ admin-only upgrade.
   `BytesN<32>`, `Vec<T>`, `Map<K, V>`, `Option<T>`, struct returns, and a
   contract enum.
 - **Failure** — `boom()` always returns `Error::Deliberate`.
+- **Errors** — the contract error enum is `AlreadyInitialized` (1),
+  `NotInitialized` (2), `NoteTooLong` (3), `NoSuchNote` (4), `Deliberate` (5),
+  and `SessionTooLong` (6). `SessionTooLong` is returned by `start_session`
+  when `ledgers` exceeds seven days of ledgers (`MAX_SESSION_LEDGERS`), so an
+  oversized session fails with a contract error instead of trapping in the
+  host's `extend_ttl`.
 - **Upgrades** — `upgrade(new_wasm_hash)` swaps the contract's code for Wasm
   already uploaded to the network, keeping its address and storage. Only the
   admin can call it. This gives the indexer's `__wasm_hash__` upgrade tracking

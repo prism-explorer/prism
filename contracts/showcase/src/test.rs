@@ -242,6 +242,35 @@ fn a_zero_ledger_session_is_clamped_rather_than_rejected() {
 }
 
 #[test]
+fn a_session_longer_than_the_cap_returns_session_too_long() {
+    let env = Env::default();
+    let (client, _) = setup(&env);
+    let who = Address::generate(&env);
+
+    assert_eq!(
+        client.try_start_session(&who, &(MAX_SESSION_LEDGERS + 1)),
+        Err(Ok(Error::SessionTooLong))
+    );
+    // The oversized value from the issue must fail the same way, not trap
+    // in the host when passed to extend_ttl.
+    assert_eq!(
+        client.try_start_session(&who, &4_000_000_000),
+        Err(Ok(Error::SessionTooLong))
+    );
+    assert_eq!(client.session(&who), None);
+}
+
+#[test]
+fn a_session_at_the_length_limit_is_accepted() {
+    let env = Env::default();
+    let (client, _) = setup(&env);
+    let who = Address::generate(&env);
+
+    client.start_session(&who, &MAX_SESSION_LEDGERS);
+    assert!(client.session(&who).is_some());
+}
+
+#[test]
 fn session_is_none_for_an_address_that_never_had_one() {
     let env = Env::default();
     let (client, _) = setup(&env);
