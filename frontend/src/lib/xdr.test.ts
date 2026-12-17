@@ -108,6 +108,18 @@ describe("coerceArgInput", () => {
     expect(coerceArgInput("true", "Bool").b()).toBe(true);
   });
 
+  it("validates Symbol length and characters", () => {
+    expect(coerceArgInput("valid_symbol_123", "Symbol").switch().name).toBe(
+      "scvSymbol"
+    );
+    expect(() => coerceArgInput("a".repeat(33), "Symbol")).toThrow(
+      /not a valid Symbol/
+    );
+    expect(() => coerceArgInput("has space", "Symbol")).toThrow(
+      /not a valid Symbol/
+    );
+  });
+
   it("accepts true and false for Bool, ignoring case and surrounding space", () => {
     expect(coerceArgInput("true", "Bool").b()).toBe(true);
     expect(coerceArgInput("false", "Bool").b()).toBe(false);

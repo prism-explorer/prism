@@ -52,8 +52,13 @@ describe("validateStorageKeyValue — other kinds", () => {
     expect(validateStorageKeyValue("-1", "u32")).toMatch(/u32/);
   });
 
-  it("does not reject values for symbol/string/union payload types", () => {
-    expect(validateStorageKeyValue("anything", "Symbol")).toBeNull();
+  it("validates symbol length and characters", () => {
+    expect(validateStorageKeyValue("valid_symbol_123", "Symbol")).toBeNull();
+    expect(validateStorageKeyValue("a".repeat(33), "Symbol")).toMatch(/Symbol/);
+    expect(validateStorageKeyValue("has space", "Symbol")).toMatch(/Symbol/);
+  });
+
+  it("does not reject values for string/union payload types", () => {
     expect(validateStorageKeyValue("a note name", "String")).toBeNull();
     expect(validateStorageKeyValue("", "u32")).toBeNull();
   });

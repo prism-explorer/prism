@@ -42,6 +42,12 @@ export function validateStorageKeyValue(
       }
       return null;
     }
+    case "symbol": {
+      if (value.length > 32 || !/^[A-Za-z0-9_]*$/.test(value)) {
+        return "Symbol must be at most 32 characters long and contain only A-Za-z0-9_.";
+      }
+      return null;
+    }
     default:
       return null;
   }
