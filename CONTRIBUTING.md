@@ -25,29 +25,53 @@ Thank you for helping build better Stellar tooling!
 | `indexer/`   | Event indexer (TypeScript + Prisma) |
 | `contracts/` | Soroban smart contracts (Rust)      |
 
+## Prerequisites
+
+- Node.js 20 (matches CI)
+- npm
+- Rust toolchain from `contracts/rust-toolchain.toml` (for contract work)
+
 ## Commands
+
+### Shared package (`packages/scval-display/`)
+
+CI builds and tests this package before the frontend and indexer checks.
+
+```bash
+cd packages/scval-display
+npm ci
+npm run build
+npm test
+```
 
 ### Frontend (`frontend/`)
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev        # Start dev server
-npm run lint       # Run linter
-npm run test       # Run tests
-npm run build      # Production build
+npm run format:check
+npx tsc --noEmit
+npm run lint
+npm run test:coverage
+npm run build
+npx playwright install --with-deps chromium
+npm run e2e
 ```
 
 ### Indexer (`indexer/`)
 
 ```bash
 cd indexer
-npm install
+npm ci
 npm run dev             # Start indexer in watch mode
-npm run test            # Run tests
-npm run prisma:generate # Generate Prisma client
+npm run format:check
+npx prisma generate
+npx tsc --noEmit
+npm run lint
+npm run test:coverage
+npm run build
 npm run prisma:migrate  # Run database migrations
-npm run build           # Compile TypeScript
 npm run start           # Run compiled output
 ```
 
@@ -56,16 +80,15 @@ npm run start           # Run compiled output
 ```bash
 cd contracts
 cargo build         # Build contracts
-cargo test          # Run contract tests
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release --target wasm32v1-none
 ```
 
 ## Code Style
 
-Run the linter before submitting:
-
-```bash
-cd frontend && npm run lint
-```
+Run the checks for the package you changed before submitting. CI runs the same commands (`format:check`, `tsc --noEmit`, lint, coverage tests, and build for frontend/indexer; `cargo fmt --check`, `cargo clippy -D warnings`, tests, and a release wasm build for contracts).
 
 ## Issues
 
