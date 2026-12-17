@@ -36,15 +36,16 @@ docker compose up
 
 ## Configuration
 
-| Environment Variable                | Default              | Description                                                                                                                             |
-| ----------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                      | _(required)_         | PostgreSQL connection string                                                                                                            |
-| `SOROBAN_RPC_URL`                   | _(required)_         | Soroban RPC endpoint to poll; no fallback                                                                                               |
-| `STORAGE_HISTORY_RETENTION_LEDGERS` | _(unset — disabled)_ | Optional history pruning window; deletes at most 1,000 old rows per poll while preserving the latest record per contract/key/durability |
-| `POLL_INTERVAL_MS`                  | `5000`               | Milliseconds between poll cycles                                                                                                        |
-| `HEALTH_PORT`                       | `8080`               | Port for the `GET /healthz` endpoint                                                                                                    |
-| `HEALTH_MAX_LEDGER_LAG`             | `60`                 | Ledgers behind the network before `/healthz` returns 503                                                                                |
-| `INDEXER_START_LEDGER`              | _(latest ledger)_    | First ledger to index on a fresh database; must be inside the RPC node's retention window. Ignored once a cursor exists                 |
+| Environment Variable                | Default              | Description                                                                                                                                  |
+| ----------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                      | _(required)_         | PostgreSQL connection string                                                                                                                 |
+| `SOROBAN_RPC_URL`                   | _(required)_         | Soroban RPC endpoint to poll; no fallback                                                                                                    |
+| `STORAGE_HISTORY_RETENTION_LEDGERS` | _(unset — disabled)_ | Optional history pruning window; deletes old rows in batches of at most 1,000 while preserving the latest record per contract/key/durability |
+| `STORAGE_PRUNE_INTERVAL_MS`         | `300000`             | Milliseconds between storage pruning runs (only when retention is set); a run repeats immediately while a batch comes back full              |
+| `POLL_INTERVAL_MS`                  | `5000`               | Milliseconds between poll cycles                                                                                                             |
+| `HEALTH_PORT`                       | `8080`               | Port for the `GET /healthz` endpoint                                                                                                         |
+| `HEALTH_MAX_LEDGER_LAG`             | `60`                 | Ledgers behind the network before `/healthz` returns 503                                                                                     |
+| `INDEXER_START_LEDGER`              | _(latest ledger)_    | First ledger to index on a fresh database; must be inside the RPC node's retention window. Ignored once a cursor exists                      |
 
 ## How It Works
 
@@ -222,12 +223,14 @@ Tests cover the XDR decoder (`decode.test.ts`) — the most correctness-critical
 ## Storage retention and TTL indexing
 
 Set `STORAGE_HISTORY_RETENTION_LEDGERS` to a positive integer to bound historical
-storage-change growth. After a completed polling page, the indexer deletes up
-to 1,000 rows older than `currentLedger - retention` that have a newer row
-for the same contract, durability and key. The newest observation for each key
-is retained even when it falls outside the window. Leave the setting unset
-to retain all history. Run the Prisma migration before starting the upgraded
-indexer.
+storage-change growth. After a completed polling page, the indexer prunes at
+most once per `STORAGE_PRUNE_INTERVAL_MS` (default 300000, i.e. 5 minutes),
+deleting rows older than `currentLedger - retention` that have a newer row
+for the same contract, durability and key in batches of up to 1,000 and
+repeating immediately while a batch comes back full. The newest observation
+for each key is retained even when it falls outside the window. Leave the
+retention setting unset to retain all history. Run the Prisma migration
+before starting the upgraded indexer.
 
 Contract-data ledger keys are hashed using SHA-256 of their canonical XDR
 `LedgerKey`. TTL ledger-entry updates are indexed separately by this hash.

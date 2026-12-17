@@ -4,7 +4,10 @@ import {
   commitPage,
   healthReport,
   pruneStorageHistory,
+  pruneStorageHistoryIfDue,
   seedLastLedger,
+  STORAGE_PRUNE_BATCH_LIMIT,
+  type StoragePruneState,
 } from "./index.js";
 
 describe("backoffDelay", () => {
@@ -190,5 +193,99 @@ describe("pruneStorageHistory", () => {
     expect(statement).toContain("EXISTS");
     expect(statement).toContain('newer."keyDisplay" = older."keyDisplay"');
     expect(statement).toContain("newer.ledger > older.ledger");
+  });
+});
+
+describe("pruneStorageHistoryIfDue", () => {
+  const intervalMs = 300_000;
+
+  it("runs prune only once across several polls inside the interval", async () => {
+    const calls: Array<[number, number]> = [];
+    const prune = async (ledger: number, retention: number) => {
+      calls.push([ledger, retention]);
+      return 0;
+    };
+    const state: StoragePruneState = { lastPrunedAtMs: null };
+    const start = 1_000_000;
+
+    // First poll is due immediately and forwards cursor and retention.
+    await expect(
+      pruneStorageHistoryIfDue(state, start, intervalMs, 200, 50, prune)
+    ).resolves.toBe(0);
+    expect(calls).toEqual([[200, 50]]);
+
+    // Several polls (5s apart, as in the main loop) inside the interval
+    // do not prune again.
+    for (const offset of [5_000, 10_000, 60_000, intervalMs - 1]) {
+      await expect(
+        pruneStorageHistoryIfDue(
+          state,
+          start + offset,
+          intervalMs,
+          200 + offset / 5_000,
+          50,
+          prune
+        )
+      ).resolves.toBe(0);
+    }
+    expect(calls).toHaveLength(1);
+
+    // Once the interval has elapsed, the next poll prunes again.
+    await pruneStorageHistoryIfDue(
+      state,
+      start + intervalMs,
+      intervalMs,
+      300,
+      50,
+      prune
+    );
+    expect(calls).toEqual([
+      [200, 50],
+      [300, 50],
+    ]);
+    expect(state.lastPrunedAtMs).toBe(start + intervalMs);
+  });
+
+  it("keeps pruning within a run while batches come back full", async () => {
+    const batches = [STORAGE_PRUNE_BATCH_LIMIT, STORAGE_PRUNE_BATCH_LIMIT, 7];
+    let calls = 0;
+    const prune = async () => {
+      calls++;
+      return batches.shift() ?? 0;
+    };
+    const state: StoragePruneState = { lastPrunedAtMs: null };
+
+    await expect(
+      pruneStorageHistoryIfDue(state, 1_000, intervalMs, 200, 50, prune)
+    ).resolves.toBe(2 * STORAGE_PRUNE_BATCH_LIMIT + 7);
+    expect(calls).toBe(3);
+
+    // The next poll inside the interval does not prune again.
+    await expect(
+      pruneStorageHistoryIfDue(state, 6_000, intervalMs, 201, 50, prune)
+    ).resolves.toBe(0);
+    expect(calls).toBe(3);
+  });
+
+  it("does not record a run when pruning fails, so the next poll retries", async () => {
+    const state: StoragePruneState = { lastPrunedAtMs: null };
+    const failing = async () => {
+      throw new Error("database unavailable");
+    };
+    await expect(
+      pruneStorageHistoryIfDue(state, 1_000, intervalMs, 200, 50, failing)
+    ).rejects.toThrow("database unavailable");
+    expect(state.lastPrunedAtMs).toBeNull();
+
+    let calls = 0;
+    const succeeding = async () => {
+      calls++;
+      return 3;
+    };
+    await expect(
+      pruneStorageHistoryIfDue(state, 6_000, intervalMs, 200, 50, succeeding)
+    ).resolves.toBe(3);
+    expect(calls).toBe(1);
+    expect(state.lastPrunedAtMs).toBe(6_000);
   });
 });

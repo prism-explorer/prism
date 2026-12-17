@@ -48,11 +48,17 @@ const STORAGE_HISTORY_RETENTION_LEDGERS =
   process.env.STORAGE_HISTORY_RETENTION_LEDGERS === undefined
     ? null
     : requirePositiveInt("STORAGE_HISTORY_RETENTION_LEDGERS", 1);
+const STORAGE_PRUNE_INTERVAL_MS = requirePositiveInt(
+  "STORAGE_PRUNE_INTERVAL_MS",
+  5 * 60_000
+);
 const HEALTH_PORT = requirePositiveInt("HEALTH_PORT", 8080);
 const MAX_LEDGER_LAG = requirePositiveInt("HEALTH_MAX_LEDGER_LAG", 60);
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 export const PAGE_LIMIT = 50;
+/** Rows deleted per prune batch. Must match the LIMIT in pruneStorageHistory. */
+export const STORAGE_PRUNE_BATCH_LIMIT = 1000;
 
 // ---------------------------------------------------------------------------
 // Prometheus metrics (#23)
@@ -492,6 +498,44 @@ export async function pruneStorageHistory(
   `;
 }
 
+export interface StoragePruneState {
+  lastPrunedAtMs: number | null;
+}
+
+/**
+ * Run storage pruning at most once per intervalMs, except that a full batch
+ * means more old rows may remain, so keep deleting batches until one comes
+ * back partial. `state` is updated only after a prune run succeeds, so a
+ * failure leaves the next poll due immediately.
+ */
+export async function pruneStorageHistoryIfDue(
+  state: StoragePruneState,
+  nowMs: number,
+  intervalMs: number,
+  currentLedger: number,
+  retentionLedgers: number,
+  prune: (ledger: number, retention: number) => Promise<number> = (
+    ledger,
+    retention
+  ) => pruneStorageHistory(ledger, retention)
+): Promise<number> {
+  if (
+    state.lastPrunedAtMs !== null &&
+    nowMs - state.lastPrunedAtMs < intervalMs
+  ) {
+    return 0;
+  }
+  let pruned = 0;
+  let batch = await prune(currentLedger, retentionLedgers);
+  pruned += batch;
+  while (batch >= STORAGE_PRUNE_BATCH_LIMIT) {
+    batch = await prune(currentLedger, retentionLedgers);
+    pruned += batch;
+  }
+  state.lastPrunedAtMs = nowMs;
+  return pruned;
+}
+
 async function main(): Promise<void> {
   // Validate only at process startup; unit tests import this module without RPC.
   server = new rpc.Server(requireEnv("SOROBAN_RPC_URL"), { timeout: 10_000 });
@@ -520,6 +564,7 @@ async function main(): Promise<void> {
   process.once("SIGINT", requestShutdown);
 
   let consecutiveFailures = 0;
+  const storagePruneState: StoragePruneState = { lastPrunedAtMs: null };
   while (!stopping) {
     let delayMs = 0;
     try {
@@ -552,7 +597,10 @@ async function main(): Promise<void> {
         }
       }
       if (STORAGE_HISTORY_RETENTION_LEDGERS !== null && !paginationCursor) {
-        const pruned = await pruneStorageHistory(
+        const pruned = await pruneStorageHistoryIfDue(
+          storagePruneState,
+          Date.now(),
+          STORAGE_PRUNE_INTERVAL_MS,
           cursor,
           STORAGE_HISTORY_RETENTION_LEDGERS
         );
