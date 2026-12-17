@@ -3,35 +3,31 @@
 // Like the rest of the XDR helpers, this stays on the server side of the
 // server-action boundary: the SDK's XDR machinery never reaches the browser.
 import { Address, xdr } from "@stellar/stellar-sdk";
-import type { ContractEvent, SimulationFootprint } from "@/types";
+import type {
+  AuthorizationEntry,
+  AuthorizedInvocationNode,
+  ContractEvent,
+  SimulationFootprint,
+} from "@/types";
 import { scValToDisplay, scValTypeLabel } from "./display";
+import { decodeAuthorizationEntry } from "./invocation";
 
-/**
- * Describe one authorized call tree — the root call plus any nested
- * sub-invocations a contract forwards on the signer's behalf.
- */
-function describeAuthorizedInvocation(
-  inv: xdr.SorobanAuthorizedInvocation
-): string {
-  try {
-    const fn = inv.function();
-    let call: string;
-    if (fn.switch().name === "sorobanAuthorizedFunctionTypeContractFn") {
-      const args = fn.contractFn();
-      const address = Address.fromScAddress(args.contractAddress()).toString();
-      const name = args.functionName().toString();
-      const renderedArgs = args.args().map(scValToDisplay).join(", ");
-      call = `${address}.${name}(${renderedArgs})`;
-    } else {
-      call = fn.switch().name;
-    }
-    const subs = inv.subInvocations();
-    return subs.length === 0
-      ? call
-      : `${call} → ${subs.map(describeAuthorizedInvocation).join(" → ")}`;
-  } catch {
-    return "(unparseable invocation)";
-  }
+/** Render one authorized call tree, including nested sub-invocations. */
+function describeInvocationNode(node: AuthorizedInvocationNode): string {
+  const subs = node.subInvocations.map(describeInvocationNode);
+  return subs.length === 0 ? node.label : `${node.label} → ${subs.join(" → ")}`;
+}
+
+/** Render one decoded authorization entry as "signer authorizes call tree". */
+function describeEntry(entry: AuthorizationEntry): string {
+  const { credentials, root } = entry;
+  const signer =
+    credentials.kind === "sourceAccount"
+      ? "source account"
+      : credentials.kind === "address"
+        ? credentials.address
+        : credentials.type;
+  return `${signer} authorizes ${describeInvocationNode(root)}`;
 }
 
 /**
@@ -43,23 +39,7 @@ export function describeAuthorizations(
 ): string[] {
   return auth.map((entry) => {
     try {
-      const credentials = entry.credentials();
-      const kind = credentials.switch().name;
-      let signer = "source account";
-      if (kind === "sorobanCredentialsAddress") {
-        signer = Address.fromScAddress(
-          credentials.address().address()
-        ).toString();
-      } else if (kind === "sorobanCredentialsAddressV2") {
-        signer = Address.fromScAddress(
-          credentials.addressV2().address()
-        ).toString();
-      } else if (kind === "sorobanCredentialsAddressWithDelegates") {
-        signer = Address.fromScAddress(
-          credentials.addressWithDelegates().addressCredentials().address()
-        ).toString();
-      }
-      return `${signer} authorizes ${describeAuthorizedInvocation(entry.rootInvocation())}`;
+      return describeEntry(decodeAuthorizationEntry(entry));
     } catch {
       return "(unparseable authorization)";
     }

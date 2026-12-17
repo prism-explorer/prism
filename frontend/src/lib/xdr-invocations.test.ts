@@ -122,6 +122,15 @@ function invokeOperation(
   });
 }
 
+function addressCredentials(author: string): xdr.SorobanAddressCredentials {
+  return new xdr.SorobanAddressCredentials({
+    address: new Address(author).toScAddress(),
+    nonce: new xdr.Int64(0),
+    signatureExpirationLedger: 0,
+    signature: xdr.ScVal.scvVoid(),
+  });
+}
+
 function contractCall(
   contract: string,
   fn: string,
@@ -184,6 +193,52 @@ describe("decodeAuthorizations", () => {
                 },
               ],
             },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "addressV2",
+      (author: string) =>
+        xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+          addressCredentials(author)
+        ),
+    ],
+    [
+      "addressWithDelegates",
+      (author: string) =>
+        xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(
+          new xdr.SorobanAddressCredentialsWithDelegates({
+            addressCredentials: addressCredentials(author),
+            delegates: [],
+          })
+        ),
+    ],
+  ])("shows the signer for %s credentials", (_kind, credentialsFor) => {
+    const author = Keypair.random().publicKey();
+    const entry = new xdr.SorobanAuthorizationEntry({
+      credentials: credentialsFor(author),
+      rootInvocation: contractCall(firstContract, "mint"),
+    });
+    const envelope = envelopeWith(
+      invokeOperation(firstContract, "mint", [entry])
+    );
+
+    expect(decodeAuthorizations(envelope)).toEqual([
+      {
+        operationIndex: 0,
+        entries: [
+          {
+            credentials: {
+              kind: "address",
+              address: author,
+              nonce: "0",
+              expirationLedger: 0,
+            },
+            root: { label: `${firstContract}.mint()`, subInvocations: [] },
           },
         ],
       },

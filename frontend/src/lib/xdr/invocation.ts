@@ -113,16 +113,23 @@ export function decodeAuthorizationEntry(
   let description: AuthorizationCredentials;
   if (kind === "sorobanCredentialsSourceAccount") {
     description = { kind: "sourceAccount" };
-  } else if (kind === "sorobanCredentialsAddress") {
-    const address = credentials.address();
-    description = {
-      kind: "address",
-      address: Address.fromScAddress(address.address()).toString(),
-      nonce: address.nonce().toString(),
-      expirationLedger: address.signatureExpirationLedger(),
-    };
   } else {
-    description = { kind: "other", type: kind };
+    const address =
+      kind === "sorobanCredentialsAddress"
+        ? credentials.address()
+        : kind === "sorobanCredentialsAddressV2"
+          ? credentials.addressV2()
+          : kind === "sorobanCredentialsAddressWithDelegates"
+            ? credentials.addressWithDelegates().addressCredentials()
+            : null;
+    description = address
+      ? {
+          kind: "address",
+          address: Address.fromScAddress(address.address()).toString(),
+          nonce: address.nonce().toString(),
+          expirationLedger: address.signatureExpirationLedger(),
+        }
+      : { kind: "other", type: kind };
   }
   return {
     credentials: description,

@@ -27,18 +27,22 @@ function contractFnCall(
   });
 }
 
+function addressCredentials(author: string): xdr.SorobanAddressCredentials {
+  return new xdr.SorobanAddressCredentials({
+    address: new Address(author).toScAddress(),
+    nonce: new xdr.Int64(0),
+    signatureExpirationLedger: 0,
+    signature: xdr.ScVal.scvVoid(),
+  });
+}
+
 function addressAuthEntry(
   author: string,
   root: xdr.SorobanAuthorizedInvocation
 ) {
   return new xdr.SorobanAuthorizationEntry({
     credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-      new xdr.SorobanAddressCredentials({
-        address: new Address(author).toScAddress(),
-        nonce: new xdr.Int64(0),
-        signatureExpirationLedger: 0,
-        signature: xdr.ScVal.scvVoid(),
-      })
+      addressCredentials(author)
     ),
     rootInvocation: root,
   });
@@ -59,6 +63,36 @@ describe("describeAuthorizations", () => {
     expect(line).toContain("authorizes");
     expect(line).toContain(`${CONTRACT_ID}.put_note(`);
     expect(line).toContain("first revision");
+  });
+
+  it.each([
+    [
+      "addressV2",
+      (author: string) =>
+        xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+          addressCredentials(author)
+        ),
+    ],
+    [
+      "addressWithDelegates",
+      (author: string) =>
+        xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(
+          new xdr.SorobanAddressCredentialsWithDelegates({
+            addressCredentials: addressCredentials(author),
+            delegates: [],
+          })
+        ),
+    ],
+  ])("shows the signer for %s credentials", (_kind, credentialsFor) => {
+    const author = Keypair.random().publicKey();
+    const entry = new xdr.SorobanAuthorizationEntry({
+      credentials: credentialsFor(author),
+      rootInvocation: contractFnCall(CONTRACT_ID, "put_note"),
+    });
+
+    const [line] = describeAuthorizations([entry]);
+
+    expect(line).toContain(author);
   });
 
   it("includes nested sub-invocations", () => {
