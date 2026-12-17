@@ -1176,6 +1176,35 @@ describe("coerceArgInput with the contract's own types", () => {
     expect(coerceArgInput("9", "Level", types).u32()).toBe(9);
   });
 
+  it("rejects empty enum input instead of treating it as discriminant 0", () => {
+    const withZero: ParsedTypeDef[] = [
+      ...types,
+      {
+        kind: "enum",
+        name: "Access",
+        cases: [
+          { name: "None", value: 0 },
+          { name: "Read", value: 2 },
+        ],
+      },
+    ];
+    expect(() => coerceArgInput("", "Access", withZero)).toThrow(
+      /has no case \(empty\)\. Expected one of: None, Read/
+    );
+    expect(() => coerceArgInput("  ", "Access", withZero)).toThrow(
+      /has no case \(empty\)\. Expected one of: None, Read/
+    );
+    // An explicit "0" is still the discriminant for None.
+    expect(coerceArgInput("0", "Access", withZero).u32()).toBe(0);
+    // Non-digit spellings of a discriminant are not accepted either.
+    expect(() => coerceArgInput("0x2", "Access", withZero)).toThrow(
+      /has no case 0x2\. Expected one of: None, Read/
+    );
+    expect(() => coerceArgInput("2.0", "Access", withZero)).toThrow(
+      /has no case 2\.0\. Expected one of: None, Read/
+    );
+  });
+
   it("recurses so a struct can hold the contract's other types", () => {
     const nested: ParsedTypeDef[] = [
       ...types,

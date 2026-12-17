@@ -302,9 +302,14 @@ function coerceUdtInput(
     const byName = def.cases.find((c) => c.name === trimmed);
     if (byName) return nativeToScVal(byName.value, { type: "u32" });
 
-    const asNumber = Number(trimmed);
-    if (def.cases.some((c) => c.value === asNumber)) {
-      return nativeToScVal(asNumber, { type: "u32" });
+    // Only a plain digit string is a discriminant. Number("") is 0, and
+    // Number also accepts "0x9", "9.0" and "9e0", so an empty form field
+    // (or a non-decimal spelling) must not quietly become a case.
+    if (/^\d+$/.test(trimmed)) {
+      const asNumber = Number(trimmed);
+      if (def.cases.some((c) => c.value === asNumber)) {
+        return nativeToScVal(asNumber, { type: "u32" });
+      }
     }
     throw new Error(
       `${def.name} has no case ${trimmed || "(empty)"}. Expected one of: ${def.cases
