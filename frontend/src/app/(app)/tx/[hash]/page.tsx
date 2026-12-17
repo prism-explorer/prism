@@ -112,22 +112,23 @@ export default async function TxPage({ params }: Props) {
     authorizations.find((a) => a.operationIndex === operationIndex)?.entries ??
     [];
   const resources = envelope ? getResourceUsage(envelope, tx.fee) : null;
+  const hasSorobanActivity = invocations.length > 0 || deployments.length > 0;
   // A Soroban transaction has one operation, so its return value belongs to
   // the invocation or the contract it creates.
-  const returnValue =
-    invocations.length > 0 || deployments.length > 0
-      ? await getInvocationReturnValue(tx.hash)
-      : null;
+  const returnValue = hasSorobanActivity
+    ? await getInvocationReturnValue(tx.hash)
+    : null;
 
   // RPC's diagnostic events name the host error that trapped a failed Soroban
   // call, and its events are the ones the transaction emitted. Naming a
   // contract error and labelling event fields both need that contract's spec.
+  // A deployment runs the constructor too, so it can emit events or trap with
+  // a contract error in exactly the same way a call does.
   const hostError =
-    !tx.successful && invocations.length > 0
+    !tx.successful && hasSorobanActivity
       ? await getTransactionHostError(tx.hash)
       : null;
-  const events =
-    invocations.length > 0 ? await getTransactionEvents(tx.hash) : [];
+  const events = hasSorobanActivity ? await getTransactionEvents(tx.hash) : [];
   // Only fetch specs when something needs them: fetching WASM is not free.
   const specContractIds = [
     ...new Set([
