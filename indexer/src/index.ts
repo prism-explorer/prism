@@ -228,7 +228,8 @@ async function withRetry<T>(
 
 export async function processTransaction(
   tx: rpc.Api.TransactionInfo,
-  db: Db = prisma
+  db: Db = prisma,
+  applicationOrder?: number
 ): Promise<void> {
   const createdAt = new Date(tx.createdAt * 1000);
   const invocations = decodeInvocation(tx.envelopeXdr);
@@ -242,6 +243,7 @@ export async function processTransaction(
           txHash: tx.txHash,
           opIndex: inv.opIndex,
           ledger: tx.ledger,
+          applicationOrder,
           createdAt,
           contractId: inv.contractId,
           functionName: inv.functionName,
@@ -335,6 +337,9 @@ export async function processTransaction(
           value: e.value,
           txHash: tx.txHash,
           ledger: tx.ledger,
+          applicationOrder,
+          opIndex: e.opIndex,
+          eventIndex: e.eventIndex,
           createdAt,
         })),
       })
@@ -453,8 +458,8 @@ export async function commitPage(
 ): Promise<void> {
   await client.$transaction(
     async (db) => {
-      for (const tx of transactions) {
-        await processTransaction(tx, db);
+      for (let i = 0; i < transactions.length; i++) {
+        await processTransaction(transactions[i], db, i);
       }
       if (progress.gap) {
         await db.indexerGap.create({ data: progress.gap });
@@ -489,6 +494,31 @@ export async function pruneStorageHistory(
       LIMIT 1000
     )
     DELETE FROM "StorageChange" WHERE id IN (SELECT id FROM candidates)
+  `;
+}
+
+/** Delete bounded batches of old TTL history, keeping only the latest TTL per key. */
+export async function pruneTtlHistory(
+  currentLedger: number,
+  retentionLedgers: number,
+  db: Pick<typeof prisma, "$executeRaw"> = prisma
+): Promise<number> {
+  const cutoff = Math.max(0, currentLedger - retentionLedgers);
+  if (cutoff === 0) return 0;
+  return db.$executeRaw`
+    WITH candidates AS (
+      SELECT older.id FROM "TtlChange" older
+      WHERE older.ledger < ${cutoff}
+        AND EXISTS (
+          SELECT 1 FROM "TtlChange" newer
+          WHERE newer."keyHash" = older."keyHash"
+            AND (newer.ledger > older.ledger OR
+              (newer.ledger = older.ledger AND newer.id > older.id))
+        )
+      ORDER BY older.ledger, older.id
+      LIMIT 1000
+    )
+    DELETE FROM "TtlChange" WHERE id IN (SELECT id FROM candidates)
   `;
 }
 
@@ -558,6 +588,12 @@ async function main(): Promise<void> {
         );
         if (pruned > 0)
           console.log(`[indexer] pruned ${pruned} old storage history rows`);
+        const prunedTtl = await pruneTtlHistory(
+          cursor,
+          STORAGE_HISTORY_RETENTION_LEDGERS
+        );
+        if (prunedTtl > 0)
+          console.log(`[indexer] pruned ${prunedTtl} old TTL history rows`);
       }
       consecutiveFailures = 0;
       health.lastPollFailed = false;

@@ -73,9 +73,10 @@ export async function setBackfillCursor(
   toLedger: number,
   lastLedger: number,
   paginationCursor: string | null,
-  completed: boolean
+  completed: boolean,
+  db: Db = prisma
 ): Promise<void> {
-  await prisma.backfillCursor.upsert({
+  await db.backfillCursor.upsert({
     where: { id: 1 },
     update: { lastLedger, paginationCursor, completed },
     create: {

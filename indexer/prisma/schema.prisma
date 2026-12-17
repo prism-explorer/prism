@@ -40,20 +40,22 @@ model BackfillCursor {
 }
 
 model Invocation {
-  id            String   @id @default(cuid())
-  txHash        String
-  opIndex       Int
-  ledger        Int
-  createdAt     DateTime
-  contractId    String
-  functionName  String
-  args          Json
-  successful    Boolean
-  sourceAccount String
-  returnValue   String?
+  id               String   @id @default(cuid())
+  txHash           String
+  opIndex          Int
+  ledger           Int
+  applicationOrder Int?
+  createdAt        DateTime
+  contractId       String
+  functionName     String
+  args             Json
+  successful       Boolean
+  sourceAccount    String
+  returnValue      String?
 
   @@unique([txHash, opIndex])
   @@index([contractId, ledger])
+  @@index([ledger, applicationOrder, opIndex])
 }
 
 model Contract {
@@ -103,15 +105,19 @@ model TtlChange {
 }
 
 model ContractEventRecord {
-  id         String   @id @default(cuid())
-  eventId    String   @unique
-  contractId String
-  type       String
-  topic      Json
-  value      String
-  txHash     String
-  ledger     Int
-  createdAt  DateTime
+  id               String   @id @default(cuid())
+  eventId          String   @unique
+  contractId       String
+  type             String
+  topic            Json
+  value            String
+  txHash           String
+  ledger           Int
+  applicationOrder Int?
+  opIndex          Int?
+  eventIndex       Int?
+  createdAt        DateTime
 
   @@index([contractId, ledger])
+  @@index([ledger, applicationOrder, opIndex, eventIndex])
 }
