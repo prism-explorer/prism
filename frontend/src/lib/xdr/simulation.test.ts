@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { Address, Keypair, xdr } from "@stellar/stellar-sdk";
 import {
+  decodeSimulationAuthorizations,
   decodeSimulationEvents,
   decodeSimulationFootprint,
-  describeAuthorizations,
 } from "./simulation";
 import { extractSacAssetDetails } from "../soroban";
 
@@ -44,8 +44,8 @@ function addressAuthEntry(
   });
 }
 
-describe("describeAuthorizations", () => {
-  it("lists the author address for a put_note call", () => {
+describe("decodeSimulationAuthorizations", () => {
+  it("decodes the authorizer and root call for a put_note call", () => {
     const author = Keypair.random().publicKey();
     const root = contractFnCall(CONTRACT_ID, "put_note", [
       new Address(author).toScVal(),
@@ -53,26 +53,100 @@ describe("describeAuthorizations", () => {
       xdr.ScVal.scvString("first revision"),
     ]);
 
-    const [line] = describeAuthorizations([addressAuthEntry(author, root)]);
+    const [entry] = decodeSimulationAuthorizations([
+      addressAuthEntry(author, root),
+    ]);
 
-    expect(line).toContain(author);
-    expect(line).toContain("authorizes");
-    expect(line).toContain(`${CONTRACT_ID}.put_note(`);
-    expect(line).toContain("first revision");
+    expect(entry.credentials).toEqual({
+      kind: "address",
+      address: author,
+      nonce: "0",
+      expirationLedger: 0,
+    });
+    expect(entry.root.label).toContain(`${CONTRACT_ID}.put_note(`);
+    expect(entry.root.label).toContain("first revision");
+    expect(entry.root.subInvocations).toEqual([]);
   });
 
-  it("includes nested sub-invocations", () => {
+  it("decodes a nested sub-invocation as a child node, not a joined line", () => {
     const author = Keypair.random().publicKey();
     const root = contractFnCall(CONTRACT_ID, "write_showcase_note");
     root.subInvocations([
       contractFnCall(CONTRACT_ID, "put_note", [new Address(author).toScVal()]),
     ]);
 
-    const [line] = describeAuthorizations([addressAuthEntry(author, root)]);
+    const [entry] = decodeSimulationAuthorizations([
+      addressAuthEntry(author, root),
+    ]);
 
-    expect(line).toContain("write_showcase_note");
-    expect(line).toContain("→");
-    expect(line).toContain("put_note");
+    expect(entry.root.label).toContain("write_showcase_note");
+    expect(entry.root.label).not.toContain("→");
+    expect(entry.root.subInvocations).toHaveLength(1);
+    expect(entry.root.subInvocations[0].label).toContain("put_note");
+    expect(entry.root.subInvocations[0].subInvocations).toEqual([]);
+  });
+
+  it("keeps two sibling sub-invocations as siblings of the root, not nested in each other", () => {
+    const author = Keypair.random().publicKey();
+    const root = contractFnCall(CONTRACT_ID, "write_showcase_note");
+    root.subInvocations([
+      contractFnCall(CONTRACT_ID, "put_note"),
+      contractFnCall(CONTRACT_ID, "bump_note"),
+    ]);
+
+    const [entry] = decodeSimulationAuthorizations([
+      addressAuthEntry(author, root),
+    ]);
+
+    expect(entry.root.subInvocations.map((node) => node.label)).toEqual([
+      `${CONTRACT_ID}.put_note()`,
+      `${CONTRACT_ID}.bump_note()`,
+    ]);
+    for (const sibling of entry.root.subInvocations) {
+      expect(sibling.subInvocations).toEqual([]);
+    }
+  });
+
+  it("preserves the author address for the AddressV2 and delegates credential variants", () => {
+    const author = Keypair.random().publicKey();
+    const addressCredentials = () =>
+      new xdr.SorobanAddressCredentials({
+        address: new Address(author).toScAddress(),
+        nonce: new xdr.Int64(3),
+        signatureExpirationLedger: 42,
+        signature: xdr.ScVal.scvVoid(),
+      });
+    const root = () => contractFnCall(CONTRACT_ID, "put_note");
+    const entries = [
+      new xdr.SorobanAuthorizationEntry({
+        credentials:
+          xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+            addressCredentials()
+          ),
+        rootInvocation: root(),
+      }),
+      new xdr.SorobanAuthorizationEntry({
+        credentials:
+          xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(
+            new xdr.SorobanAddressCredentialsWithDelegates({
+              addressCredentials: addressCredentials(),
+              delegates: [],
+            })
+          ),
+        rootInvocation: root(),
+      }),
+    ];
+
+    const decoded = decodeSimulationAuthorizations(entries);
+
+    for (const entry of decoded) {
+      expect(entry.credentials).toEqual({
+        kind: "address",
+        address: author,
+        nonce: "3",
+        expirationLedger: 42,
+      });
+    }
   });
 });
 

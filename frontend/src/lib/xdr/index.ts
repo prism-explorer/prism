@@ -30,7 +30,7 @@ export {
   getResourceUsage,
 } from "./invocation";
 export {
-  describeAuthorizations,
+  decodeSimulationAuthorizations,
   decodeSimulationEvents,
   decodeSimulationFootprint,
   describeLedgerKey,

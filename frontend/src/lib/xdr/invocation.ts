@@ -67,19 +67,7 @@ export function decodeInvocation(
   return decodeInvocations(envelope)[0] ?? null;
 }
 
-/** One line saying who signed an authorization entry. */
-export function describeCredentials(
-  credentials: AuthorizationCredentials
-): string {
-  switch (credentials.kind) {
-    case "sourceAccount":
-      return "transaction source account";
-    case "address":
-      return `${credentials.address} (nonce ${credentials.nonce}, expires at ledger ${credentials.expirationLedger})`;
-    case "other":
-      return credentials.type;
-  }
-}
+export { describeCredentials } from "./credentials";
 
 function describeAuthorizedFunction(fn: xdr.SorobanAuthorizedFunction): string {
   if (fn.switch().name !== "sorobanAuthorizedFunctionTypeContractFn") {
@@ -110,16 +98,25 @@ export function decodeAuthorizationEntry(
 ): AuthorizationEntry {
   const credentials = entry.credentials();
   const kind = credentials.switch().name;
+  // The Address, AddressV2 and WithDelegates variants all wrap the same
+  // SorobanAddressCredentials shape, so they decode to the same description.
+  const addressCredentials =
+    kind === "sorobanCredentialsAddress"
+      ? credentials.address()
+      : kind === "sorobanCredentialsAddressV2"
+        ? credentials.addressV2()
+        : kind === "sorobanCredentialsAddressWithDelegates"
+          ? credentials.addressWithDelegates().addressCredentials()
+          : null;
   let description: AuthorizationCredentials;
   if (kind === "sorobanCredentialsSourceAccount") {
     description = { kind: "sourceAccount" };
-  } else if (kind === "sorobanCredentialsAddress") {
-    const address = credentials.address();
+  } else if (addressCredentials) {
     description = {
       kind: "address",
-      address: Address.fromScAddress(address.address()).toString(),
-      nonce: address.nonce().toString(),
-      expirationLedger: address.signatureExpirationLedger(),
+      address: Address.fromScAddress(addressCredentials.address()).toString(),
+      nonce: addressCredentials.nonce().toString(),
+      expirationLedger: addressCredentials.signatureExpirationLedger(),
     };
   } else {
     description = { kind: "other", type: kind };
