@@ -21,7 +21,7 @@ import {
   lookupStorageKeyAction,
   simulateInvocationAction,
 } from "./actions";
-import { simulateInvocation } from "./soroban";
+import { lookupStorageEntry, parseStorageKeyInput, simulateInvocation } from "./soroban";
 import { coerceArgInput } from "./xdr";
 import type { ContractTypeDef } from "@/types";
 
@@ -103,6 +103,70 @@ describe("server actions are rate-limited (#227)", () => {
 });
 
 // Issue #228 — the action takes the same input limits as the /simulate route.
+// Issue #437 — lookupStorageKeyAction must cap key and types like simulate.
+describe("lookupStorageKeyAction caps its inputs (#437)", () => {
+  it("rejects an oversized key before coercion or any RPC call", async () => {
+    useClient("203.0.113.30");
+    const huge = "k".repeat(16 * 1024 + 1);
+
+    const result = await lookupStorageKeyAction(
+      CONTRACT_ID,
+      "string",
+      huge,
+      "persistent",
+      []
+    );
+
+    expect(result).toEqual({ error: "args[0] is larger than 16 KB." });
+    expect(parseStorageKeyInput).not.toHaveBeenCalled();
+    expect(lookupStorageEntry).not.toHaveBeenCalled();
+  });
+
+  it("rejects oversized types before coercion or any RPC call", async () => {
+    useClient("203.0.113.31");
+    const types: ContractTypeDef[] = [
+      {
+        kind: "struct",
+        name: "Big",
+        fields: Array.from({ length: 1000 }, (_, i) => ({
+          name: `field_${i}`,
+          type: "u64",
+        })),
+      },
+    ];
+
+    const result = await lookupStorageKeyAction(
+      CONTRACT_ID,
+      "symbol",
+      "k",
+      "persistent",
+      types
+    );
+
+    expect(result).toEqual({ error: "types is larger than 16 KB." });
+    expect(parseStorageKeyInput).not.toHaveBeenCalled();
+    expect(lookupStorageEntry).not.toHaveBeenCalled();
+  });
+
+  it("accepts a key at the limit and forwards it", async () => {
+    useClient("203.0.113.32");
+    vi.mocked(lookupStorageEntry).mockResolvedValueOnce(null);
+    const exact = "k".repeat(16 * 1024);
+
+    const result = await lookupStorageKeyAction(
+      CONTRACT_ID,
+      "string",
+      exact,
+      "persistent",
+      []
+    );
+
+    expect(parseStorageKeyInput).toHaveBeenCalledTimes(1);
+    expect(lookupStorageEntry).toHaveBeenCalledTimes(1);
+    expect(result).toHaveProperty("error");
+  });
+});
+
 describe("simulateInvocationAction caps its inputs (#228)", () => {
   const withArgs = (count: number) =>
     Array.from({ length: count }, () => ({ value: "1", type: "u32" }));

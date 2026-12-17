@@ -30,6 +30,8 @@ export async function lookupStorageKeyAction(
 ): Promise<StorageEntry | { error: string }> {
   if (!isContractId(contractId)) return { error: "Invalid contract ID" };
   if (!rawKey.trim()) return { error: "Enter a key to look up." };
+  const tooLarge = simulateInputError([{ value: rawKey.trim() }], types);
+  if (tooLarge) return { error: tooLarge };
   try {
     const key = parseStorageKeyInput(rawKey.trim(), kind, types);
     const entry = await lookupStorageEntry(contractId, key, durability);
