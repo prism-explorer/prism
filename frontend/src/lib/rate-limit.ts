@@ -279,6 +279,39 @@ export function clientKeyFromHeaders(headers: {
   return "direct";
 }
 
+export interface RateLimitHeaders {
+  "RateLimit-Limit": string;
+  "RateLimit-Remaining": string;
+  "RateLimit-Reset": string;
+}
+
+function getRateLimitHeaders(
+  result: RateLimitResult,
+  max: number,
+  windowMs: number
+): RateLimitHeaders {
+  const resetTime = Math.ceil((Date.now() + windowMs) / 1000);
+  return {
+    "RateLimit-Limit": String(max),
+    "RateLimit-Remaining": String(Math.max(0, result.remaining)),
+    "RateLimit-Reset": String(resetTime),
+  };
+}
+
+/**
+ * Get the rate limit result and headers for a request.
+ * Returns the result and headers that should be applied to the response.
+ */
+export async function getRateLimitResult(
+  req: Request,
+  opts?: RateLimitOptions
+): Promise<{ result: RateLimitResult; headers: RateLimitHeaders }> {
+  const max = opts?.max ?? DEFAULT_MAX_PER_WINDOW;
+  const result = await checkRateLimit(getClientKey(req), opts);
+  const headers = getRateLimitHeaders(result, max, WINDOW_MS);
+  return { result, headers };
+}
+
 /**
  * HTTP-level helper: returns a 429 NextResponse if the caller is over the
  * limit, or null if the request should proceed.
@@ -291,14 +324,17 @@ export async function rateLimitRequest(
   req: Request,
   opts?: RateLimitOptions
 ): Promise<NextResponse | null> {
-  const result = await checkRateLimit(getClientKey(req), opts);
+  const { result, headers } = await getRateLimitResult(req, opts);
 
   if (!result.success) {
     return NextResponse.json(
       { error: "Rate limit exceeded. Try again shortly." },
       {
         status: 429,
-        headers: { "Retry-After": String(result.retryAfter ?? 60) },
+        headers: {
+          ...headers,
+          "Retry-After": String(result.retryAfter ?? 60),
+        },
       }
     );
   }

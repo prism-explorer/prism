@@ -387,19 +387,20 @@ async function fetchPage(
     const oldestMatch = message.match(/oldest ledger:\s*(\d+)/i);
     const latestMatch = message.match(/latest ledger:\s*(\d+)/i);
     if (oldestMatch && Number(oldestMatch[1]) > cursor + 1) {
+      const oldest = Number(oldestMatch[1]);
       console.warn(
-        `[indexer] ledger ${cursor + 1} is before the RPC node's retention window (oldest: ${oldestMatch[1]}) — ` +
-          `skipping ahead to ${latestLedger}. Some history in the gap was missed.`
+        `[indexer] ledger ${cursor + 1} is before the RPC node's retention window (oldest: ${oldest}) — ` +
+          `resuming from ${oldest}. Gap recorded for ${cursor + 1}–${oldest - 1}.`
       );
       return {
         transactions: [],
         progress: {
-          lastLedger: latestLedger,
+          lastLedger: oldest - 1,
           paginationCursor: null,
           gap: {
             fromLedger: cursor + 1,
-            toLedger: latestLedger,
-            reason: `RPC retention: the node's oldest ledger is ${oldestMatch[1]}`,
+            toLedger: oldest - 1,
+            reason: `RPC retention: the node's oldest ledger is ${oldest}`,
           },
         },
       };

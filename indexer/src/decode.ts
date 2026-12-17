@@ -187,7 +187,24 @@ export function extractStorageChanges(
   const out: DecodedStorageChange[] = [];
   for (let opIndex = 0; opIndex < v.operations().length; opIndex++) {
     const opMeta = v.operations()[opIndex];
-    for (const change of opMeta.changes()) {
+    const changes = opMeta.changes();
+
+    // Build a map of instance state entries for quick lookup
+    const instanceStateMap = new Map<string, xdr.ContractDataEntry>();
+    for (const change of changes) {
+      const kind = change.switch().name;
+      if (kind !== "ledgerEntryState") continue;
+      const entry = change.state();
+      const data = entry.data();
+      if (data.switch().name !== "contractData") continue;
+      const cd = data.contractData();
+      if (cd.key().switch().name === "scvLedgerKeyContractInstance") {
+        const contractId = Address.fromScAddress(cd.contract()).toString();
+        instanceStateMap.set(contractId, cd);
+      }
+    }
+
+    for (const change of changes) {
       const kind = change.switch().name;
       if (kind === "ledgerEntryRemoved") {
         const key = change.removed();
@@ -230,8 +247,9 @@ export function extractStorageChanges(
       const contractId = Address.fromScAddress(cd.contract()).toString();
 
       if (isInstanceKey) {
+        const preImage = kind === "ledgerEntryUpdated" ? instanceStateMap.get(contractId)?.val() : undefined;
         out.push(
-          ...expandInstanceEntry(contractId, cd.val(), changeType, opIndex).map(
+          ...expandInstanceEntry(contractId, cd.val(), changeType, opIndex, preImage).map(
             (row) => ({
               ...row,
               keyHash: contractDataKeyHash(cd),
@@ -261,12 +279,16 @@ export function extractStorageChanges(
  * (executable + an instance-storage map), not plain data — unpack it into
  * one row for the WASM hash (tracks upgrades) plus one row per instance
  * storage entry, rather than dumping the struct as an opaque blob.
+ *
+ * When an updated entry is compared with its pre-image (state), emit
+ * "removed" rows for keys that disappeared.
  */
 function expandInstanceEntry(
   contractId: string,
   val: xdr.ScVal,
   changeType: DecodedStorageChange["changeType"],
-  opIndex: number
+  opIndex: number,
+  preImage?: xdr.ScVal
 ): DecodedStorageChange[] {
   if (val.switch().name !== "scvContractInstance") return [];
   const instance = val.instance();
@@ -285,6 +307,13 @@ function expandInstanceEntry(
     });
   }
 
+  const currentKeys = new Map(
+    (instance.storage() ?? []).map((entry) => [
+      scValToXdr(entry.key()),
+      entry,
+    ])
+  );
+
   for (const entry of instance.storage() ?? []) {
     out.push({
       contractId,
@@ -295,6 +324,31 @@ function expandInstanceEntry(
       changeType,
       opIndex,
     });
+  }
+
+  if (preImage && preImage.switch().name === "scvContractInstance" && changeType === "updated") {
+    const oldInstance = preImage.instance();
+    const oldKeys = new Map(
+      (oldInstance.storage() ?? []).map((entry) => [
+        scValToXdr(entry.key()),
+        entry,
+      ])
+    );
+
+    for (const [oldKeyXdr] of oldKeys) {
+      if (!currentKeys.has(oldKeyXdr)) {
+        const oldEntry = oldKeys.get(oldKeyXdr)!;
+        out.push({
+          contractId,
+          durability: "instance",
+          keyDisplay: scValToDisplay(oldEntry.key()),
+          keyXdr: oldKeyXdr,
+          valueDisplay: null,
+          changeType: "removed",
+          opIndex,
+        });
+      }
+    }
   }
 
   return out;
