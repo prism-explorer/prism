@@ -9,6 +9,11 @@ pub struct Caller;
 
 #[contractimpl]
 impl Caller {
+    /// Constructor that takes two arguments and stores one.
+    pub fn __constructor(env: Env, stored_value: u32, _ignored: String) {
+        env.storage().instance().set(&Symbol::new(&env, "value"), &stored_value);
+    }
+
     /// Increment the showcase counter through a contract-to-contract call.
     pub fn bump_showcase(env: Env, showcase: Address, by: u32) -> u32 {
         ShowcaseClient::new(&env, &showcase).bump(&by)
@@ -71,4 +76,5 @@ mod test {
             )
             .is_err());
     }
+
 }

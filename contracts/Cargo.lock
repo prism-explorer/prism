@@ -1253,6 +1253,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism-factory"
+version = "0.1.0"
+dependencies = [
+ "prism-showcase",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "prism-showcase"
 version = "0.1.0"
 dependencies = [

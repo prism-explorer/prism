@@ -497,3 +497,24 @@ fn upgrade_before_init_reports_not_initialized() {
         Err(Ok(Error::NotInitialized))
     );
 }
+
+#[test]
+fn echo_muxed_address_exists() {
+    let env = Env::default();
+    let (client, _) = setup(&env);
+    let addr = Address::generate(&env);
+    let muxed: MuxedAddress = addr.into();
+
+    let _result = client.echo_muxed_address(&muxed);
+}
+
+
+#[test]
+fn transfer_token_accepts_arguments() {
+    let env = Env::default();
+    let (client, _) = setup(&env);
+    let token = Address::generate(&env);
+    let to = Address::generate(&env);
+
+    let _result = client.transfer_token(&token, &to, &1000i128);
+}

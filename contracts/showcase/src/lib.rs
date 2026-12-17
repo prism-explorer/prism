@@ -3,7 +3,7 @@
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, Address, Bytes, BytesN,
-    ContractExecutable, Env, Map, String, Symbol, Vec,
+    ContractExecutable, Duration, Env, Map, MuxedAddress, String, Symbol, Vec,
 };
 
 const DAY_IN_LEDGERS: u32 = 17_280;
@@ -326,6 +326,21 @@ impl Showcase {
             new_wasm_hash,
         }
         .publish(&env);
+        Ok(())
+    }
+
+    pub fn echo_muxed_address(muxed: MuxedAddress) -> MuxedAddress {
+        muxed
+    }
+
+    pub fn echo_duration(duration: Duration) -> Duration {
+        duration
+    }
+
+    pub fn transfer_token(env: Env, token: Address, to: Address, amount: i128) -> Result<(), Error> {
+        use soroban_sdk::token;
+        let client = token::Client::new(&env, &token);
+        let _result = client.transfer(&env.current_contract_address(), &to, &amount);
         Ok(())
     }
 }

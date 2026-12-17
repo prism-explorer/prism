@@ -1,0 +1,18 @@
+[package]
+name = "prism-factory"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "A Soroban factory contract that deploys the showcase contract"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+prism-showcase = { path = "../showcase" }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
