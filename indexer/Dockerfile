@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:20-alpine AS builder
 
 RUN apk add --no-cache openssl
 
@@ -19,6 +19,20 @@ RUN npx prisma generate
 COPY indexer/tsconfig.json ./
 COPY indexer/src ./src
 RUN npm run build
+
+FROM node:20-alpine
+
+RUN apk add --no-cache openssl
+
+WORKDIR /app
+
+COPY --from=builder /app/indexer/dist ./dist
+COPY --from=builder /app/indexer/prisma ./prisma
+COPY --from=builder /app/indexer/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder /app/indexer/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/indexer/node_modules/@stellar ./node_modules/@stellar
+COPY --from=builder /app/indexer/node_modules/prom-client ./node_modules/prom-client
+COPY indexer/package.json indexer/package-lock.json ./
 
 RUN addgroup -S -g 1001 app && adduser -S -u 1001 -G app app
 USER app

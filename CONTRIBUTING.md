@@ -67,6 +67,22 @@ Run the linter before submitting:
 cd frontend && npm run lint
 ```
 
+## Test Coverage
+
+The frontend and indexer enforce minimum coverage thresholds. Before submitting a pull request, ensure your changes maintain or improve coverage:
+
+```bash
+cd frontend && npm run test:coverage
+cd ../indexer && npm run test:coverage
+```
+
+Current thresholds:
+- Lines: 75%
+- Functions: 75%
+- Branches: 65%
+
+If your changes cause coverage to fall below these thresholds, the CI will fail. Consider adding tests for new code paths. To raise these thresholds, update `coverage.thresholds` in `frontend/vitest.config.mts` and `indexer/vitest.config.ts`, but only when coverage genuinely improves across the codebase.
+
 ## Issues
 
 Check open issues for tasks labeled `good first issue` or `help wanted`.

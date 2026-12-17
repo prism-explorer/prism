@@ -171,15 +171,22 @@ export function passphraseWarning(
   );
 }
 
-const rpcPassphraseCache = new Map<string, Promise<string>>();
+interface CacheEntry {
+  promise: Promise<string>;
+  expiresAt: number;
+}
+
+const rpcPassphraseCache = new Map<string, CacheEntry>();
 
 /**
  * The passphrase a Soroban RPC node reports from its getNetwork method, cached
- * per URL. A failed lookup is evicted so the next call retries it.
+ * per URL. A failed lookup is cached for 30 seconds to avoid hammering the node
+ * on every request while it is recovering.
  */
 export function getRpcPassphrase(rpcUrl: string): Promise<string> {
+  const now = Date.now();
   const cached = rpcPassphraseCache.get(rpcUrl);
-  if (cached) return cached;
+  if (cached && cached.expiresAt > now) return cached.promise;
 
   const pending = fetch(rpcUrl, {
     method: "POST",
@@ -195,8 +202,11 @@ export function getRpcPassphrase(rpcUrl: string): Promise<string> {
     return passphrase;
   });
 
-  rpcPassphraseCache.set(rpcUrl, pending);
-  pending.catch(() => rpcPassphraseCache.delete(rpcUrl));
+  const expiresAt = now + 30_000;
+  rpcPassphraseCache.set(rpcUrl, { promise: pending, expiresAt });
+  pending.catch(() => {
+    // Keep failed lookups cached for 30 seconds to avoid hammering during recovery
+  });
   return pending;
 }
 
