@@ -85,7 +85,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
         <CopyButton value={params.id} what="account address" />
       </div>
 
-      <div className="rounded-xl border border-prism-border bg-prism-surface p-6 space-y-4 mb-8">
+      <dl className="rounded-xl border border-prism-border bg-prism-surface p-6 grid grid-cols-2 gap-4 auto-rows-max mb-8">
         {muxedId && <DetailRow label="Muxed ID" value={muxedId} mono />}
         <DetailRow label="Sequence" value={account.sequence} mono />
         <DetailRow label="Subentries" value={String(account.subentryCount)} />
@@ -122,7 +122,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
             value={String(account.numSponsored)}
           />
         )}
-      </div>
+      </dl>
 
       {account.signers && account.signers.length > 0 && (
         <>

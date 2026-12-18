@@ -281,4 +281,3 @@ export interface InvocationHistoryItem {
   successful: boolean;
 }
 
-export type Network = "testnet" | "mainnet";

@@ -16,8 +16,6 @@ import {
   decodeScVal,
   scValToDisplay,
   scValTypeLabel,
-  decodeXdr,
-  decodeScValXdr,
   coerceArgInput,
   parseContractSpec,
   identifyXdr,
@@ -83,19 +81,6 @@ describe("map key display", () => {
       [["a", "b"], 1],
       ['["a","b"]', 2],
     ]);
-  });
-});
-
-describe("decodeXdr / decodeScValXdr (base64 round-trip)", () => {
-  it("round-trips a symbol through base64 XDR", () => {
-    const base64 = xdr.ScVal.scvSymbol("counter").toXDR("base64");
-    expect(decodeXdr(base64)).toBe("counter");
-    expect(decodeScValXdr(base64)).toBe("counter");
-  });
-
-  it("falls back to the raw input on invalid base64 XDR", () => {
-    expect(decodeXdr("not valid xdr")).toBe("not valid xdr");
-    expect(decodeScValXdr("not valid xdr")).toBeUndefined();
   });
 });
 

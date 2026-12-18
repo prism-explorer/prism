@@ -1,5 +1,7 @@
 import Link from "next/link";
 import AutoRefresh from "@/components/AutoRefresh";
+import AutoRefreshStatusReporter from "@/components/AutoRefreshStatusReporter";
+import { AutoRefreshProvider } from "@/lib/auto-refresh-state";
 import { getNetworkPulse, type NetworkPulse } from "@/lib/horizon";
 import { getRecentNetworkActivity } from "@/lib/soroban";
 import { shortHash, formatNumber } from "@/lib/format";
@@ -25,18 +27,21 @@ const sectionLabel: React.CSSProperties = {
 export default async function LandingPage() {
   let pulse: NetworkPulse | null = null;
   let activity: NetworkActivityItem[] = [];
+  let loadFailed = false;
   try {
     [pulse, activity] = await Promise.all([
       getNetworkPulse(),
       getRecentNetworkActivity(5),
     ]);
   } catch {
-    // Network unavailable at build/runtime — render without the live stats.
+    loadFailed = true;
   }
 
   return (
-    <div className="landing">
-      <AutoRefresh intervalMs={8000} />
+    <AutoRefreshProvider baseInterval={8000}>
+      <div className="landing">
+        <AutoRefresh intervalMs={8000} />
+        <AutoRefreshStatusReporter failed={loadFailed} />
       <div
         className="ticker"
         style={{
@@ -710,7 +715,8 @@ export default async function LandingPage() {
           Prism &middot; community-built Soroban explorer
         </span>
       </footer>
-    </div>
+      </div>
+    </AutoRefreshProvider>
   );
 }
 

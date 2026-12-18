@@ -333,18 +333,6 @@ export function _clearWasmAbiCacheForTesting(): void {
   wasmAbiCache.clear();
 }
 
-/**
- * Fetch recent events emitted by a contract. Uses the indexer's full
- * (forward-only, since-launch) history when one is configured
- * (DATABASE_URL set); otherwise falls back to the RPC node's retention
- * window (public nodes typically retain ~24h) — not full history.
- */
-export async function getContractEvents(
-  contractId: string,
-  limit = EVENT_PAGE_SIZE
-): Promise<ContractEvent[]> {
-  return (await getContractEventsPage(contractId, { limit })).items;
-}
 
 export interface ContractEventsPage extends HistoryPage<ContractEvent> {
   /**
@@ -474,12 +462,6 @@ async function getContractEventsFromRpc(
   }
 }
 
-export async function getInvocationHistory(
-  contractId: string,
-  limit = INVOCATION_PAGE_SIZE
-): Promise<InvocationHistoryItem[]> {
-  return (await getInvocationHistoryPage(contractId, { limit })).items;
-}
 
 export interface InvocationHistoryPage extends HistoryPage<InvocationHistoryItem> {
   /**

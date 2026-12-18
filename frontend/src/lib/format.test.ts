@@ -6,7 +6,6 @@ import {
   formatFee,
   formatNumber,
   timeAgo,
-  formatContractId,
 } from "./format";
 
 describe("shortHash", () => {
@@ -22,13 +21,6 @@ describe("shortHash", () => {
   it("respects a custom character count", () => {
     const hash = "CDPUJYCTPGPEGS6MBXYLEWTYSGCPVKUHCURLF2ORT3RAVL5TF5JKIAI5";
     expect(shortHash(hash, 4)).toBe("CDPU...IAI5");
-  });
-});
-
-describe("formatContractId", () => {
-  it("shortens using 8 leading/trailing characters", () => {
-    const id = "CDPUJYCTPGPEGS6MBXYLEWTYSGCPVKUHCURLF2ORT3RAVL5TF5JKIAI5";
-    expect(formatContractId(id)).toBe(`${id.slice(0, 8)}...${id.slice(-8)}`);
   });
 });
 

@@ -14,20 +14,3 @@ export function scValTypeLabel(val: xdr.ScVal): string {
   return name.charAt(0).toLowerCase() + name.slice(1);
 }
 
-/** Decode a base64-encoded ScVal XDR string to a display string. Falls back to the raw base64 on failure. */
-export function decodeXdr(xdrBase64: string): string {
-  try {
-    return scValToDisplay(xdr.ScVal.fromXDR(xdrBase64, "base64"));
-  } catch {
-    return xdrBase64;
-  }
-}
-
-/** Decode a base64-encoded ScVal XDR string to a native JS value. */
-export function decodeScValXdr(xdrBase64: string): unknown {
-  try {
-    return decodeScVal(xdr.ScVal.fromXDR(xdrBase64, "base64"));
-  } catch {
-    return undefined;
-  }
-}

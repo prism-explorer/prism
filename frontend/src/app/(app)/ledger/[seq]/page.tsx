@@ -99,7 +99,7 @@ export default async function LedgerPage({ params }: Props) {
         </span>
       </nav>
 
-      <div className="rounded-xl border border-prism-border bg-prism-surface p-6 space-y-4">
+      <dl className="rounded-xl border border-prism-border bg-prism-surface p-6 grid grid-cols-2 gap-4 auto-rows-max">
         <DetailRow label="Hash" value={ledger.hash} mono />
         <DetailRow label="Closed At" value={formatTimestampUtc(ledger.closedAt)} />
         <DetailRow
@@ -131,7 +131,7 @@ export default async function LedgerPage({ params }: Props) {
           value={formatNumber(ledger.operationCount)}
         />
         <DetailRow label="Base Fee" value={`${ledger.baseFee} stroops`} />
-      </div>
+      </dl>
 
       {transactions.length > 0 && (
         <div className="mt-8">

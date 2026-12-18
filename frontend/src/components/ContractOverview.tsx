@@ -31,78 +31,80 @@ export default function ContractOverview({
     : undefined;
 
   return (
-    <div className="rounded-xl border border-prism-border bg-prism-surface p-6 space-y-4">
-      <DetailRow
-        label="Executable"
-        value={
-          info.executable === "wasm"
-            ? "WASM contract"
-            : "Stellar Asset Contract"
-        }
-      />
-      {info.assetDetails && (
-        <>
-          {info.assetDetails.name && (
-            <DetailRow label="Name" value={info.assetDetails.name} />
-          )}
-          {info.assetDetails.symbol && (
-            <DetailRow label="Symbol" value={info.assetDetails.symbol} />
-          )}
-          {info.assetDetails.decimals !== undefined && (
-            <DetailRow
-              label="Decimals"
-              value={String(info.assetDetails.decimals)}
-            />
-          )}
-          {assetIssuer && (
-            <DetailRow
-              label="Issuer"
-              value={assetIssuer}
-              mono
-              link={`/account/${assetIssuer}`}
-            />
-          )}
-        </>
-      )}
-      {info.wasmHash && (
-        <DetailRow label="WASM Hash" value={info.wasmHash} mono />
-      )}
-      {wasm && (
+    <div className="rounded-xl border border-prism-border bg-prism-surface p-6">
+      <dl className="grid grid-cols-2 gap-4 auto-rows-max">
         <DetailRow
-          label="WASM Size"
-          value={`${formatNumber(wasm.size)} bytes`}
+          label="Executable"
+          value={
+            info.executable === "wasm"
+              ? "WASM contract"
+              : "Stellar Asset Contract"
+          }
         />
-      )}
-      {info.liveUntilLedgerSeq !== undefined && (
-        <DetailRow
-          label="Live Until Ledger"
-          value={`#${formatNumber(info.liveUntilLedgerSeq)}`}
-        />
-      )}
-      {info.lastModifiedLedgerSeq !== undefined && (
-        <DetailRow
-          label="Last Modified Ledger"
-          value={`#${formatNumber(info.lastModifiedLedgerSeq)}`}
-        />
-      )}
-      {info.creator && (
-        <DetailRow
-          label="Creator"
-          value={info.creator}
-          mono
-          link={`/account/${info.creator}`}
-        />
-      )}
-      {info.deploymentLedger !== undefined && (
-        <DetailRow
-          label="Deployment Ledger"
-          value={`#${formatNumber(info.deploymentLedger)}`}
-          link={`/ledger/${info.deploymentLedger}`}
-        />
-      )}
+        {info.assetDetails && (
+          <>
+            {info.assetDetails.name && (
+              <DetailRow label="Name" value={info.assetDetails.name} />
+            )}
+            {info.assetDetails.symbol && (
+              <DetailRow label="Symbol" value={info.assetDetails.symbol} />
+            )}
+            {info.assetDetails.decimals !== undefined && (
+              <DetailRow
+                label="Decimals"
+                value={String(info.assetDetails.decimals)}
+              />
+            )}
+            {assetIssuer && (
+              <DetailRow
+                label="Issuer"
+                value={assetIssuer}
+                mono
+                link={`/account/${assetIssuer}`}
+              />
+            )}
+          </>
+        )}
+        {info.wasmHash && (
+          <DetailRow label="WASM Hash" value={info.wasmHash} mono />
+        )}
+        {wasm && (
+          <DetailRow
+            label="WASM Size"
+            value={`${formatNumber(wasm.size)} bytes`}
+          />
+        )}
+        {info.liveUntilLedgerSeq !== undefined && (
+          <DetailRow
+            label="Live Until Ledger"
+            value={`#${formatNumber(info.liveUntilLedgerSeq)}`}
+          />
+        )}
+        {info.lastModifiedLedgerSeq !== undefined && (
+          <DetailRow
+            label="Last Modified Ledger"
+            value={`#${formatNumber(info.lastModifiedLedgerSeq)}`}
+          />
+        )}
+        {info.creator && (
+          <DetailRow
+            label="Creator"
+            value={info.creator}
+            mono
+            link={`/account/${info.creator}`}
+          />
+        )}
+        {info.deploymentLedger !== undefined && (
+          <DetailRow
+            label="Deployment Ledger"
+            value={`#${formatNumber(info.deploymentLedger)}`}
+            link={`/ledger/${info.deploymentLedger}`}
+          />
+        )}
+      </dl>
 
       {wasm && wasm.functions.length > 0 && (
-        <div className="pt-2">
+        <div className="mt-4 pt-4 border-t border-prism-border">
           <p className="text-prism-muted text-sm mb-2">
             Functions ({wasm.functions.length})
           </p>
@@ -132,7 +134,7 @@ export default function ContractOverview({
         </div>
       )}
       {wasm && wasm.events.length > 0 && (
-        <div className="pt-2">
+        <div className="mt-4 pt-4 border-t border-prism-border">
           <p className="text-prism-muted text-sm mb-2">
             Events ({wasm.events.length})
           </p>
@@ -185,7 +187,7 @@ export default function ContractOverview({
         </div>
       )}
       {wasm && wasm.types.length > 0 && (
-        <div className="pt-2">
+        <div className="mt-4 pt-4 border-t border-prism-border">
           <p className="text-prism-muted text-sm mb-2">
             Types ({wasm.types.length})
           </p>
@@ -230,7 +232,7 @@ export default function ContractOverview({
         </div>
       )}
       {wasm && wasm.functions.length === 0 && (
-        <p className="text-prism-muted text-xs pt-2">
+        <p className="text-prism-muted text-xs mt-4 pt-4 border-t border-prism-border">
           No embedded ABI found for this contract — not every contract includes
           one.
         </p>
