@@ -37,14 +37,6 @@ export default function Navbar() {
         </div>
         <div className="flex gap-5 text-sm text-prism-muted shrink-0">
           <NavLinks />
-          <a
-            href="https://github.com/prism-explorer/prism"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-prism-strong transition"
-          >
-            GitHub
-          </a>
         </div>
       </div>
     </nav>
