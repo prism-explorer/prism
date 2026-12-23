@@ -4,11 +4,13 @@ import {
   getLedger,
   getLedgerTransactions,
   isNotFound,
+  LEDGER_TX_PAGE_SIZE,
+  parseLedgerSequence,
 } from "@/lib/horizon";
 import { formatTimestampUtc, formatNumber } from "@/lib/format";
 import { notFound } from "next/navigation";
 import DetailRow from "@/components/DetailRow";
-import TransactionCard from "@/components/TransactionCard";
+import LedgerTransactions from "@/components/LedgerTransactions";
 import type { Metadata } from "next";
 import type { TransactionRecord } from "@/types";
 
@@ -21,8 +23,11 @@ interface Props {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { seq } = await params;
   const title = `Ledger #${seq}`;
+  const seqNum = parseLedgerSequence(seq);
+  // Only a valid sequence is worth a Horizon request; anything else 404s in the page.
+  if (seqNum === null) return { title, description: `Stellar ledger #${seq}.` };
   try {
-    const ledger = await getLedger(parseInt(seq, 10));
+    const ledger = await getLedger(seqNum);
     const description = `Stellar ledger #${ledger.sequence} with ${formatNumber(ledger.operationCount)} operations and ${formatNumber(ledger.transactionCount)} transactions.`;
     return {
       title,
@@ -39,9 +44,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function LedgerPage({ params }: Props) {
   const { seq } = await params;
-  if (!/^\d+$/.test(seq)) notFound();
-  const seqNum = parseInt(seq, 10);
-  if (seqNum > 4_294_967_295) notFound();
+  const seqNum = parseLedgerSequence(seq);
+  if (seqNum === null) notFound();
 
   let ledger;
   try {
@@ -51,13 +55,16 @@ export default async function LedgerPage({ params }: Props) {
     throw err;
   }
 
-  // Fetch transactions for this ledger. Issue #279.
+  // Fetch transactions for this ledger. Issues #279, #423.
   let transactions: TransactionRecord[] = [];
+  let txCursor: string | null = null;
+  let txError: string | undefined;
   try {
-    const txResult = await getLedgerTransactions(seqNum, 100);
+    const txResult = await getLedgerTransactions(seqNum, LEDGER_TX_PAGE_SIZE);
     transactions = txResult.records;
+    txCursor = txResult.nextCursor ?? null;
   } catch {
-    // Silently fail if transactions can't be fetched
+    txError = "Transactions for this ledger could not be loaded from Horizon.";
   }
 
   // Without a latest ledger we can't tell whether this one is the newest, so
@@ -133,18 +140,13 @@ export default async function LedgerPage({ params }: Props) {
         <DetailRow label="Base Fee" value={`${ledger.baseFee} stroops`} />
       </dl>
 
-      {transactions.length > 0 && (
-        <div className="mt-8">
-          <h2 className="text-xl font-bold mb-4">
-            Transactions ({transactions.length})
-          </h2>
-          <div className="space-y-3">
-            {transactions.map((tx) => (
-              <TransactionCard key={tx.hash} tx={tx} />
-            ))}
-          </div>
-        </div>
-      )}
+      <LedgerTransactions
+        sequence={ledger.sequence}
+        total={ledger.transactionCount}
+        initialRecords={transactions}
+        initialNextCursor={txCursor}
+        initialError={txError}
+      />
     </div>
   );
 }
