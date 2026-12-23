@@ -42,9 +42,15 @@ export async function GET(req: Request, { params }: Params) {
     return NextResponse.json({ error: "Invalid cursor" }, { status: 400 });
   }
 
-  const { entries, nextCursor } = await getFullStorageEntriesPage(params.id, {
-    limit,
-    cursor,
-  });
+  let page: Awaited<ReturnType<typeof getFullStorageEntriesPage>>;
+  try {
+    page = await getFullStorageEntriesPage(params.id, { limit, cursor });
+  } catch {
+    return NextResponse.json(
+      { error: "Indexer database unavailable" },
+      { status: 503 }
+    );
+  }
+  const { entries, nextCursor } = page;
   return NextResponse.json({ entries, nextCursor });
 }
