@@ -5,8 +5,17 @@ import {
   isNotFound,
   normalizeTransactionHash,
 } from "@/lib/horizon";
-import { getInvocationReturnValue } from "@/lib/soroban";
-import { decodeInvocation, getResourceUsage } from "@/lib/xdr";
+import {
+  getInvocationReturnValue,
+  getTransactionEvents,
+  getTransactionHostError,
+} from "@/lib/soroban";
+import {
+  decodeDeployments,
+  decodeInvocations,
+  decodeTransactionFailure,
+  getResourceUsage,
+} from "@/lib/xdr";
 import { rateLimitRequest, getRateLimitResult } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +27,7 @@ interface Params {
 function isFinalizedTransaction(tx: { ledgerCloseTime: number }): boolean {
   // A transaction is considered finalized after a reasonable time has passed.
   // Using 24 hours as the threshold for caching.
-  const ageSeconds = (Date.now() / 1000) - tx.ledgerCloseTime;
+  const ageSeconds = Date.now() / 1000 - tx.ledgerCloseTime;
   return ageSeconds > 24 * 60 * 60;
 }
 
@@ -54,19 +63,32 @@ export async function GET(req: Request, { params }: Params) {
     );
   }
 
-  let invocation: ReturnType<typeof decodeInvocation> = null;
+  let invocations: ReturnType<typeof decodeInvocations> = [];
+  let deployments: Awaited<ReturnType<typeof decodeDeployments>> = [];
   let resources: ReturnType<typeof getResourceUsage> = null;
   try {
     const envelope = xdr.TransactionEnvelope.fromXDR(tx.envelopeXdr, "base64");
-    invocation = decodeInvocation(envelope);
+    invocations = decodeInvocations(envelope);
+    deployments = await decodeDeployments(envelope);
     resources = getResourceUsage(envelope, tx.fee);
   } catch {
     // Envelope uses a newer XDR type this SDK version cannot decode.
     // Return the Horizon fields with envelope-derived fields set to null (#26).
   }
+  const invocation = invocations[0] ?? null;
+
+  const outcome = tx.successful ? null : decodeTransactionFailure(tx.resultXdr);
+  const failure = outcome?.status === "failed" ? outcome.failure : null;
+
   const returnValue = invocation
     ? await getInvocationReturnValue(tx.hash)
     : null;
+  const hostError =
+    !tx.successful && invocations.length > 0
+      ? await getTransactionHostError(tx.hash)
+      : null;
+  const events =
+    invocations.length > 0 ? await getTransactionEvents(tx.hash) : [];
 
   const responseHeaders: Record<string, string> = { ...rateLimitHeaders };
 
@@ -76,7 +98,17 @@ export async function GET(req: Request, { params }: Params) {
   }
 
   return NextResponse.json(
-    { ...tx, invocation, resources, returnValue },
+    {
+      ...tx,
+      invocation,
+      invocations,
+      failure,
+      hostError,
+      events,
+      deployments,
+      resources,
+      returnValue,
+    },
     { headers: responseHeaders }
   );
 }
