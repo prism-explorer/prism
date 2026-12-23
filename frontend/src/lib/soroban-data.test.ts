@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { nativeToScVal, rpc, StrKey } from "@stellar/stellar-sdk";
+import { Keypair, nativeToScVal, rpc, StrKey } from "@stellar/stellar-sdk";
 
 vi.mock("./indexed-db", () => ({
   isIndexerConfigured: vi.fn(),
@@ -280,7 +280,7 @@ describe("getInvocationReturnValue", () => {
 });
 
 describe("simulateInvocation", () => {
-  it("reports an RPC failure as an unsuccessful simulation", async () => {
+  it("flags an RPC failure as a transport error", async () => {
     const contractId = StrKey.encodeContract(Buffer.alloc(32, 1));
     vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockRejectedValue(
       new Error("RPC unavailable")
@@ -289,7 +289,51 @@ describe("simulateInvocation", () => {
     await expect(simulateInvocation(contractId, "hello", [])).resolves.toEqual({
       success: false,
       error: "RPC unavailable",
+      transportError: true,
     });
     expect(rpc.Server.prototype.simulateTransaction).toHaveBeenCalledOnce();
+  });
+
+  it("does not flag a simulation error as a transport error", async () => {
+    const contractId = StrKey.encodeContract(Buffer.alloc(32, 1));
+    vi.spyOn(rpc.Server.prototype, "simulateTransaction").mockResolvedValue({
+      error: "HostError: Error(Contract, #1)",
+    } as never);
+
+    await expect(simulateInvocation(contractId, "boom", [])).resolves.toEqual({
+      success: false,
+      error: "HostError: Error(Contract, #1)",
+    });
+  });
+
+  it("flags a getAccount RPC failure as a transport error", async () => {
+    const contractId = StrKey.encodeContract(Buffer.alloc(32, 1));
+    const source = Keypair.random().publicKey();
+    vi.spyOn(rpc.Server.prototype, "getAccount").mockRejectedValue(
+      new Error("fetch failed")
+    );
+
+    await expect(
+      simulateInvocation(contractId, "hello", [], source)
+    ).resolves.toEqual({
+      success: false,
+      error: "fetch failed",
+      transportError: true,
+    });
+  });
+
+  it("does not flag a missing source account", async () => {
+    const contractId = StrKey.encodeContract(Buffer.alloc(32, 1));
+    const source = Keypair.random().publicKey();
+    vi.spyOn(rpc.Server.prototype, "getAccount").mockRejectedValue(
+      new Error(`Account not found: ${source}`)
+    );
+
+    await expect(
+      simulateInvocation(contractId, "hello", [], source)
+    ).resolves.toEqual({
+      success: false,
+      error: `Account not found: ${source}`,
+    });
   });
 });

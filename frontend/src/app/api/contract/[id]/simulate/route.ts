@@ -223,7 +223,8 @@ export async function POST(req: Request, { params }: Params) {
     const result = source
       ? await simulateInvocation(params.id, functionName, scArgs, source)
       : await simulateInvocation(params.id, functionName, scArgs);
-    return NextResponse.json(result);
+    const { transportError, ...body } = result;
+    return NextResponse.json(body, { status: transportError ? 502 : 200 });
   } catch (err) {
     return NextResponse.json(
       {

@@ -249,6 +249,7 @@ export const openApiDocument = {
           "400": json("Invalid request", ref("SimulationResult")),
           "413": errorBody("Request body too large"),
           "429": tooMany,
+          "502": json("RPC unavailable", ref("SimulationResult")),
         },
       },
     },
