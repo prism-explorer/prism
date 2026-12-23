@@ -122,10 +122,17 @@ export const openApiDocument = {
       get: {
         summary: "An account",
         parameters: [
-          idParam("id", "Account address (G…, 56 characters).", "^G[A-Z2-7]{55}$"),
+          idParam(
+            "id",
+            "Account address (G…, 56 characters) or muxed account address (M…, 69 characters).",
+            "^(G[A-Z2-7]{55}|M[A-Z2-7]{68})$"
+          ),
         ],
         responses: {
-          "200": json("Account", ref("Account")),
+          "200": json(
+            "Account; includes muxedId when requested with an M… address",
+            ref("Account")
+          ),
           "400": errorBody("Invalid account ID"),
           "404": errorBody("Account not found"),
           "429": tooMany,
@@ -384,6 +391,10 @@ export const openApiDocument = {
         required: ["id", "sequence", "balances"],
         properties: {
           id: { type: "string" },
+          muxedId: {
+            type: "string",
+            description: "Present when the request uses a muxed M… address.",
+          },
           sequence: { type: "string" },
           subentryCount: { type: "integer" },
           lastModifiedLedger: { type: "integer" },

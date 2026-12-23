@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { Account, MuxedAccount, StrKey } from "@stellar/stellar-sdk";
 
 const VALID_ID = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+const MUXED_ID = new MuxedAccount(new Account(VALID_ID, "0"), "42").accountId();
 
 const getAccount = vi.fn();
 
@@ -42,6 +44,32 @@ describe("GET /api/account/[id]", () => {
     });
     expect(res.status).toBe(400);
     expect(getAccount).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for a valid-looking account ID with an invalid checksum", async () => {
+    const last = VALID_ID.at(-1) === "A" ? "B" : "A";
+    const invalidId = VALID_ID.slice(0, -1) + last;
+    expect(StrKey.isValidEd25519PublicKey(invalidId)).toBe(false);
+
+    const { GET } = await import("./route");
+    const res = await GET(makeRequest(invalidId), {
+      params: { id: invalidId },
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Invalid account ID" });
+    expect(getAccount).not.toHaveBeenCalled();
+  });
+
+  it("resolves a muxed address and returns its muxed ID with the base account", async () => {
+    const { GET } = await import("./route");
+    const res = await GET(makeRequest(MUXED_ID), {
+      params: { id: MUXED_ID },
+    });
+
+    expect(res.status).toBe(200);
+    expect(getAccount).toHaveBeenCalledWith(VALID_ID);
+    expect(await res.json()).toMatchObject({ id: VALID_ID, muxedId: "42" });
   });
 
   it("returns 404 when Horizon reports the account missing", async () => {
