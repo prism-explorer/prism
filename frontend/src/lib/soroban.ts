@@ -648,6 +648,22 @@ async function getInvocationHistoryFromRpc(
   };
 }
 
+async function fetchTransaction(
+  txHash: string
+): Promise<rpc.Api.GetTransactionResponse | null> {
+  try {
+    return await server().getTransaction(txHash);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Request-scoped, memoised transaction lookup. Multiple callers within the same
+ * server request share a single RPC getTransaction call.
+ */
+const getCachedTransaction = cache(fetchTransaction);
+
 export async function getInvocationReturnValue(
   txHash: string
 ): Promise<string | null> {
@@ -658,13 +674,9 @@ export async function getInvocationReturnValue(
     console.error("Failed to retrieve indexed invocation return value:", err);
   }
 
-  try {
-    const res = await server().getTransaction(txHash);
-    if (res.status !== rpc.Api.GetTransactionStatus.SUCCESS) return null;
-    return res.returnValue ? scValToDisplay(res.returnValue) : null;
-  } catch {
-    return null;
-  }
+  const res = await getCachedTransaction(txHash);
+  if (!res || res.status !== rpc.Api.GetTransactionStatus.SUCCESS) return null;
+  return res.returnValue ? scValToDisplay(res.returnValue) : null;
 }
 
 /**
@@ -728,9 +740,9 @@ export async function getTransactionEvents(
     console.error("Failed to retrieve indexed transaction events:", err);
   }
 
+  const res = await getCachedTransaction(txHash);
+  if (!res || res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return [];
   try {
-    const res = await server().getTransaction(txHash);
-    if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return [];
     return contractEventsFromRpc(
       res.events.contractEventsXdr,
       txHash,
@@ -770,9 +782,9 @@ export function hostErrorFromDiagnostics(
 export async function getTransactionHostError(
   txHash: string
 ): Promise<string | null> {
+  const res = await getCachedTransaction(txHash);
+  if (!res || res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return null;
   try {
-    const res = await server().getTransaction(txHash);
-    if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return null;
     return hostErrorFromDiagnostics(res.diagnosticEventsXdr ?? []);
   } catch {
     return null;

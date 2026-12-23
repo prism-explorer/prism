@@ -1,11 +1,27 @@
-import { describe, expect, it } from "vitest";
-import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { Keypair, StrKey, xdr, rpc } from "@stellar/stellar-sdk";
+import type { ContractTypeDef } from "@/types";
+
+vi.mock("./indexed-db", () => ({
+  isIndexerConfigured: () => false,
+  getIndexedContract: vi.fn(),
+  getIndexedInvocations: vi.fn(),
+  getIndexedEvents: vi.fn(),
+  getIndexedStorageEntries: vi.fn(),
+  getIndexedStorageEntriesPage: vi.fn(),
+  getIndexedInvocationReturnValue: vi.fn().mockResolvedValue(null),
+  getIndexedTransactionEvents: vi.fn().mockResolvedValue(null),
+}));
+
+import { runWithCacheScope } from "./request-cache";
 import {
   contractEventsFromRpc,
+  getInvocationReturnValue,
+  getTransactionEvents,
+  getTransactionHostError,
   hostErrorFromDiagnostics,
   parseStorageKeyInput,
 } from "./soroban";
-import type { ContractTypeDef } from "@/types";
 
 describe("parseStorageKeyInput", () => {
   it("builds a symbol key", () => {
@@ -165,5 +181,78 @@ describe("hostErrorFromDiagnostics", () => {
 
   it("returns null when no diagnostic carries a host error", () => {
     expect(hostErrorFromDiagnostics([])).toBeNull();
+  });
+});
+
+describe("transaction page RPC dedupe (#427)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders a failed Soroban transaction with one RPC getTransaction call", async () => {
+    const contractBytes = Buffer.alloc(32, 7);
+    const contractEvent = new xdr.ContractEvent({
+      ext: new xdr.ExtensionPoint(0),
+      contractId: contractBytes as unknown as xdr.Hash,
+      type: xdr.ContractEventType.contract(),
+      body: new xdr.ContractEventBody(
+        0,
+        new xdr.ContractEventV0({
+          topics: [xdr.ScVal.scvSymbol("fail")],
+          data: xdr.ScVal.scvU32(1),
+        })
+      ),
+    });
+    const diagnostic = new xdr.DiagnosticEvent({
+      inSuccessfulContractCall: false,
+      event: new xdr.ContractEvent({
+        ext: new xdr.ExtensionPoint(0),
+        contractId: null,
+        type: xdr.ContractEventType.diagnostic(),
+        body: new xdr.ContractEventBody(
+          0,
+          new xdr.ContractEventV0({
+            topics: [
+              xdr.ScVal.scvSymbol("error"),
+              xdr.ScVal.scvError(xdr.ScError.sceContract(9)),
+            ],
+            data: xdr.ScVal.scvString("err"),
+          })
+        ),
+      }),
+    });
+
+    const txResponse = {
+      status: rpc.Api.GetTransactionStatus.FAILED,
+      ledger: 123,
+      createdAt: 1_700_000_000,
+      returnValue: undefined,
+      diagnosticEventsXdr: [diagnostic],
+      events: { contractEventsXdr: [[contractEvent]] },
+    } as unknown as rpc.Api.GetFailedTransactionResponse;
+
+    const getTransaction = vi
+      .spyOn(rpc.Server.prototype, "getTransaction")
+      .mockResolvedValue(txResponse);
+
+    const txHash = "abc123";
+    const result = await runWithCacheScope(async () => {
+      const [returnValue, hostError, events] = await Promise.all([
+        getInvocationReturnValue(txHash),
+        getTransactionHostError(txHash),
+        getTransactionEvents(txHash),
+      ]);
+      return { returnValue, hostError, events };
+    });
+
+    expect(getTransaction).toHaveBeenCalledTimes(1);
+    expect(getTransaction).toHaveBeenCalledWith(txHash);
+    expect(result.returnValue).toBeNull();
+    expect(result.hostError).toBe("Error(Contract, #9)");
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]?.contractId).toBe(StrKey.encodeContract(contractBytes));
   });
 });
