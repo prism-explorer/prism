@@ -134,9 +134,7 @@ export default async function TxPage({ params }: Props) {
       ? getTransactionHostError(tx.hash)
       : null,
     invocations.length > 0 ? getTransactionEvents(tx.hash) : [],
-    tx.operationCount > 0
-      ? getTransactionOperations(hash).catch(() => [])
-      : [],
+    tx.operationCount > 0 ? getTransactionOperations(hash).catch(() => []) : [],
   ]);
 
   // Only fetch specs when something needs them: fetching WASM is not free.
