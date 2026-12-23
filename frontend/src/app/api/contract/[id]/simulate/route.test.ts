@@ -413,3 +413,88 @@ describe("POST /api/contract/[id]/simulate — declared functions (#231)", () =>
     );
   });
 });
+
+describe("POST /api/contract/[id]/simulate — functionName and types validation (#436)", () => {
+  it.each([
+    ["a number", 42],
+    ["an object", { name: "transfer" }],
+    ["an array", ["transfer"]],
+    ["null", null],
+  ])("returns 400 when functionName is %s", async (_, functionName) => {
+    const res = await POST(makeRequest({ functionName }), params);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/functionName.*string/i);
+    expect(getContractWasmInfo).not.toHaveBeenCalled();
+    expect(simulateInvocation).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 naming functionName when it is over-long", async () => {
+    const res = await POST(
+      makeRequest({ functionName: "a".repeat(33) }),
+      params
+    );
+    expect(res.status).toBe(400);
+    const error = (await res.json()).error;
+    expect(error).toMatch(/functionName/i);
+    expect(error).toMatch(/Symbol/i);
+    expect(getContractWasmInfo).not.toHaveBeenCalled();
+    expect(simulateInvocation).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty functionName as an invalid Symbol", async () => {
+    const res = await POST(makeRequest({ functionName: "" }), params);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/functionName.*Symbol/i);
+    expect(simulateInvocation).not.toHaveBeenCalled();
+  });
+
+  it("accepts a 32-character Symbol functionName", async () => {
+    vi.mocked(getContractWasmInfo).mockResolvedValue(null);
+    vi.mocked(simulateInvocation).mockResolvedValue({ success: true });
+
+    const name = "a".repeat(32);
+    const res = await POST(makeRequest({ functionName: name }), params);
+    expect(res.status).toBe(200);
+    expect(simulateInvocation).toHaveBeenCalledWith(CONTRACT_ID, name, []);
+  });
+
+  it.each([
+    ["a non-array", {}],
+    ["a string", "struct"],
+    ["an array with a non-object entry", [42]],
+    ["an array with a null entry", [null]],
+    ["an array with an entry missing kind", [{ name: "Thing" }]],
+    ["an array with an entry missing name", [{ kind: "struct" }]],
+    ["an array with a non-string kind", [{ kind: 1, name: "Thing" }]],
+  ])("returns 400 when types is %s", async (_, types) => {
+    const res = await POST(
+      makeRequest({ functionName: "transfer", types }),
+      params
+    );
+    expect(res.status).toBe(400);
+    const error = (await res.json()).error;
+    expect(error).toMatch(/types/i);
+    expect(error).toMatch(/kind and name/);
+    expect(getContractWasmInfo).not.toHaveBeenCalled();
+    expect(coerceArgInput).not.toHaveBeenCalled();
+    expect(simulateInvocation).not.toHaveBeenCalled();
+  });
+
+  it("names the malformed types index", async () => {
+    const res = await POST(
+      makeRequest({
+        functionName: "transfer",
+        types: [
+          { kind: "struct", name: "Thing", fields: [] },
+          { kind: "enum" },
+        ],
+      }),
+      params
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(
+      "types[1] must be an object with kind and name"
+    );
+    expect(simulateInvocation).not.toHaveBeenCalled();
+  });
+});
