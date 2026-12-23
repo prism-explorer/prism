@@ -121,20 +121,24 @@ export default async function TxPage({ params }: Props) {
   const signatures = envelope ? decodeSignatures(envelope) : null;
   // A Soroban transaction has one operation, so its return value belongs to
   // the invocation or the contract it creates.
-  const returnValue =
-    invocations.length > 0 || deployments.length > 0
-      ? await getInvocationReturnValue(tx.hash)
-      : null;
-
   // RPC's diagnostic events name the host error that trapped a failed Soroban
   // call, and its events are the ones the transaction emitted. Naming a
   // contract error and labelling event fields both need that contract's spec.
-  const hostError =
+  // Non-Soroban transactions have no invocation panel, so their operations
+  // would otherwise be visible only as a count. Keep this failure non-fatal.
+  const [returnValue, hostError, events, operations] = await Promise.all([
+    invocations.length > 0 || deployments.length > 0
+      ? getInvocationReturnValue(tx.hash)
+      : null,
     !tx.successful && invocations.length > 0
-      ? await getTransactionHostError(tx.hash)
-      : null;
-  const events =
-    invocations.length > 0 ? await getTransactionEvents(tx.hash) : [];
+      ? getTransactionHostError(tx.hash)
+      : null,
+    invocations.length > 0 ? getTransactionEvents(tx.hash) : [],
+    tx.operationCount > 0
+      ? getTransactionOperations(hash).catch(() => [])
+      : [],
+  ]);
+
   // Only fetch specs when something needs them: fetching WASM is not free.
   const specContractIds = [
     ...new Set([
@@ -142,13 +146,23 @@ export default async function TxPage({ params }: Props) {
       ...events.map((e) => e.contractId),
     ]),
   ];
-  const specs = new Map(
-    await Promise.all(
+  const [specEntries, sacContractIdList] = await Promise.all([
+    Promise.all(
       specContractIds.map(
         async (id) => [id, await getContractWasmInfo(id)] as const
       )
-    )
-  );
+    ),
+    Promise.all(
+      specContractIds.map(async (id) => {
+        const result = await getContractInfo(id);
+        return result.status === "found" &&
+          result.info.executable === "stellar_asset"
+          ? id
+          : null;
+      })
+    ).then((ids) => ids.filter((id): id is string => id !== null)),
+  ]);
+  const specs = new Map(specEntries);
   const namedError =
     hostError && invocations.length > 0
       ? describeContractError(
@@ -162,25 +176,7 @@ export default async function TxPage({ params }: Props) {
 
   // SAC contracts emit amounts in stroops; collect their IDs so EventLog can
   // show the decimal form alongside the raw value.
-  const sacContractIds = new Set<string>(
-    await Promise.all(
-      specContractIds.map(async (id) => {
-        const result = await getContractInfo(id);
-        return result.status === "found" &&
-          result.info.executable === "stellar_asset"
-          ? id
-          : null;
-      })
-    ).then((ids) => ids.filter((id): id is string => id !== null))
-  );
-
-  // Non-Soroban transactions have no invocation panel, so their operations
-  // would otherwise be visible only as a count. The operations resource is
-  // independent of the envelope; a failure there shouldn't hide the rest.
-  const operations =
-    tx.operationCount > 0
-      ? await getTransactionOperations(hash).catch(() => [])
-      : [];
+  const sacContractIds = new Set(sacContractIdList);
   const memo = tx.memo ? formatMemoDetail(tx.memo, tx.memoType) : null;
   const envelopeLink = xdrLink(tx.envelopeXdr);
   const resultLink = xdrLink(tx.resultXdr);
