@@ -133,9 +133,25 @@ export async function POST(req: Request, { params }: Params) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  if (!body?.functionName) {
+  const functionName = body?.functionName;
+  if (functionName === undefined) {
     return NextResponse.json(
       { error: "Missing required field: functionName" },
+      { status: 400 }
+    );
+  }
+  if (typeof functionName !== "string") {
+    return NextResponse.json(
+      { error: "functionName must be a string" },
+      { status: 400 }
+    );
+  }
+  if (!/^[A-Za-z0-9_]{1,32}$/.test(functionName)) {
+    return NextResponse.json(
+      {
+        error:
+          "functionName must be a valid Symbol: 1 to 32 characters using only letters, numbers, and underscores",
+      },
       { status: 400 }
     );
   }
@@ -151,7 +167,6 @@ export async function POST(req: Request, { params }: Params) {
     );
   }
 
-  const functionName = body.functionName;
   const args = body.args ?? [];
   if (!Array.isArray(args)) {
     return NextResponse.json(
@@ -168,6 +183,34 @@ export async function POST(req: Request, { params }: Params) {
         },
         { status: 400 }
       );
+    }
+  }
+
+  if (body.types !== undefined) {
+    if (!Array.isArray(body.types)) {
+      return NextResponse.json(
+        { error: "types must be an array of objects with kind and name" },
+        { status: 400 }
+      );
+    }
+    for (let i = 0; i < body.types.length; i++) {
+      const type = body.types[i] as unknown;
+      const shape =
+        typeof type === "object" && type !== null
+          ? (type as Record<string, unknown>)
+          : null;
+      if (
+        !shape ||
+        typeof shape.kind !== "string" ||
+        typeof shape.name !== "string"
+      ) {
+        return NextResponse.json(
+          {
+            error: `types[${i}] must be an object with kind and name`,
+          },
+          { status: 400 }
+        );
+      }
     }
   }
 
@@ -223,7 +266,8 @@ export async function POST(req: Request, { params }: Params) {
     const result = source
       ? await simulateInvocation(params.id, functionName, scArgs, source)
       : await simulateInvocation(params.id, functionName, scArgs);
-    return NextResponse.json(result);
+    const { transportError, ...body } = result;
+    return NextResponse.json(body, { status: transportError ? 502 : 200 });
   } catch (err) {
     return NextResponse.json(
       {

@@ -1,9 +1,28 @@
 import { NextResponse } from "next/server";
 import { config } from "@/lib/config";
 import { isIndexerConfigured, checkDatabaseHealth } from "@/lib/indexed-db";
+import { rateLimitRequest } from "@/lib/rate-limit";
 import { rpc } from "@stellar/stellar-sdk";
 
 export const dynamic = "force-dynamic";
+
+const DEEP_HEALTH_CACHE_MS = 5_000;
+
+interface DeepHealthResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+let deepHealthCache:
+  | (DeepHealthResult & { expiresAt: number })
+  | null = null;
+let deepHealthInFlight: Promise<DeepHealthResult> | null = null;
+
+/** Exported for testing only — clears the cached deep health result. */
+export function _clearDeepHealthCacheForTesting(): void {
+  deepHealthCache = null;
+  deepHealthInFlight = null;
+}
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -13,6 +32,32 @@ export async function GET(req: Request) {
     return NextResponse.json({ status: "ok" });
   }
 
+  const limited = await rateLimitRequest(req, { scope: "health-deep" });
+  if (limited) return limited;
+
+  if (deepHealthCache && deepHealthCache.expiresAt > Date.now()) {
+    return NextResponse.json(deepHealthCache.body, {
+      status: deepHealthCache.status,
+    });
+  }
+
+  deepHealthInFlight ??= runDeepHealthCheck()
+    .then((result) => {
+      deepHealthCache = {
+        ...result,
+        expiresAt: Date.now() + DEEP_HEALTH_CACHE_MS,
+      };
+      return result;
+    })
+    .finally(() => {
+      deepHealthInFlight = null;
+    });
+
+  const result = await deepHealthInFlight;
+  return NextResponse.json(result.body, { status: result.status });
+}
+
+async function runDeepHealthCheck(): Promise<DeepHealthResult> {
   const dependencies: Record<string, string> = {};
   const failed: string[] = [];
 
@@ -66,18 +111,21 @@ export async function GET(req: Request) {
   }
 
   if (failed.length > 0) {
-    return NextResponse.json(
-      {
+    return {
+      status: 503,
+      body: {
         status: "error",
         failed,
         dependencies,
       },
-      { status: 503 }
-    );
+    };
   }
 
-  return NextResponse.json({
-    status: "ok",
-    dependencies,
-  });
+  return {
+    status: 200,
+    body: {
+      status: "ok",
+      dependencies,
+    },
+  };
 }

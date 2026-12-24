@@ -18,12 +18,13 @@ vi.mock("@/lib/indexed-db", () => ({
 }));
 
 import { isIndexerConfigured, checkDatabaseHealth } from "@/lib/indexed-db";
-import { GET } from "./route";
+import { GET, _clearDeepHealthCacheForTesting } from "./route";
 
 const originalFetch = global.fetch;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  _clearDeepHealthCacheForTesting();
   mockGetHealth.mockResolvedValue({ status: "healthy" });
   vi.mocked(isIndexerConfigured).mockReturnValue(true);
   vi.mocked(checkDatabaseHealth).mockResolvedValue(true);
@@ -128,5 +129,55 @@ describe("GET /api/health", () => {
     const body = await res.json();
     expect(body.status).toBe("error");
     expect(body.failed).toContain("database");
+  });
+
+  it("caches the deep check so repeated requests make one upstream call each", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      const first = await GET(
+        new Request("http://localhost:3000/api/health?deep=1")
+      );
+      const second = await GET(
+        new Request("http://localhost:3000/api/health?deep=1")
+      );
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(await second.json()).toEqual(await first.json());
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(mockGetHealth).toHaveBeenCalledTimes(1);
+      expect(checkDatabaseHealth).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(1_000_000 + 6_000);
+      await GET(new Request("http://localhost:3000/api/health?deep=1"));
+
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(mockGetHealth).toHaveBeenCalledTimes(2);
+      expect(checkDatabaseHealth).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("rate-limits deep checks", async () => {
+    const previous = process.env.TRUST_PROXY;
+    process.env.TRUST_PROXY = "1";
+    try {
+      const req = () =>
+        new Request("http://localhost:3000/api/health?deep=1", {
+          headers: { "x-forwarded-for": "203.0.113.99" },
+        });
+
+      for (let i = 0; i < 30; i++) {
+        const res = await GET(req());
+        expect(res.status).toBe(200);
+      }
+      const limited = await GET(req());
+      expect(limited.status).toBe(429);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = previous;
+    }
   });
 });

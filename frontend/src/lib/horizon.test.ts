@@ -40,26 +40,59 @@ describe("getLatestLedger", () => {
 });
 
 describe("getNetworkPulse", () => {
+  function ledger(
+    sequence: number,
+    closedAt: string,
+    successful = 0,
+    failed = 0,
+    operationCount = 0
+  ) {
+    return {
+      sequence,
+      closed_at: closedAt,
+      operation_count: operationCount,
+      base_fee_in_stroops: 100,
+      successful_transaction_count: successful,
+      failed_transaction_count: failed,
+    };
+  }
+
+  it("returns zero rates when there are no ledgers", async () => {
+    mockFetchOnce({ _embedded: { records: [] } });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse).toEqual({
+      sequence: 0,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: 0,
+      baseFee: 0,
+    });
+  });
+
+  it("returns zero rates for a single ledger, keeping its snapshot fields", async () => {
+    mockFetchOnce({
+      _embedded: {
+        records: [ledger(100, "2026-08-10T00:00:10Z", 7, 2, 20)],
+      },
+    });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse).toEqual({
+      sequence: 100,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: 20,
+      baseFee: 100,
+    });
+  });
+
   it("computes TPS and close time from the two most recent ledgers", async () => {
     mockFetchOnce({
       _embedded: {
         records: [
-          {
-            sequence: 100,
-            closed_at: "2026-08-10T00:00:10Z",
-            operation_count: 20,
-            base_fee_in_stroops: 100,
-            successful_transaction_count: 8,
-            failed_transaction_count: 2,
-          },
-          {
-            sequence: 99,
-            closed_at: "2026-08-10T00:00:05Z",
-            operation_count: 15,
-            base_fee_in_stroops: 100,
-            successful_transaction_count: 5,
-            failed_transaction_count: 0,
-          },
+          ledger(100, "2026-08-10T00:00:10Z", 8, 2, 20),
+          ledger(99, "2026-08-10T00:00:05Z", 5, 0, 15),
         ],
       },
     });
@@ -68,6 +101,26 @@ describe("getNetworkPulse", () => {
     expect(pulse.closeTimeSeconds).toBe(5);
     expect(pulse.transactionsPerSecond).toBe(2); // 10 txs / 5s
     expect(pulse.sequence).toBe(100);
+  });
+
+  it("averages TPS and close time across ten ledgers", async () => {
+    const base = Date.UTC(2026, 7, 10, 0, 0, 50);
+    const records = Array.from({ length: 10 }, (_, i) =>
+      ledger(
+        100 - i,
+        new Date(base - i * 5_000).toISOString(),
+        2,
+        1,
+        10 - i
+      )
+    );
+    mockFetchOnce({ _embedded: { records } });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse.closeTimeSeconds).toBe(5);
+    expect(pulse.transactionsPerSecond).toBeCloseTo(0.6); // 27 txs / 45s
+    expect(pulse.sequence).toBe(100);
+    expect(pulse.operationCount).toBe(10);
   });
 });
 
@@ -375,5 +428,98 @@ describe("getTransactionOperations balance changes", () => {
     ]);
     expect(invoke.raw).toBe(false);
     expect(bump.balanceChanges).toBeUndefined();
+  });
+});
+
+describe("transaction lists (#422, #425)", () => {
+  const tx = (n: number) => ({
+    hash: `h${n}`,
+    ledger: 7,
+    created_at: "2026-09-14T10:23:22Z",
+    source_account: "GA",
+    fee_charged: "100",
+    operation_count: 1,
+    successful: n % 2 === 0,
+    memo: null,
+    envelope_xdr: "AAAAAg==",
+    paging_token: `pt${n}`,
+  });
+  const page = (count: number) => ({
+    _embedded: { records: Array.from({ length: count }, (_, i) => tx(i)) },
+  });
+  const requested = (fetchMock: ReturnType<typeof vi.fn>) =>
+    new URL(fetchMock.mock.calls[0][0] as string);
+
+  it("getRecentTransactions asks Horizon for failed transactions", async () => {
+    const fetchMock = mockFetchOnce(page(2));
+    const { getRecentTransactions } = await import("./horizon");
+    const records = await getRecentTransactions(10);
+    const url = requested(fetchMock);
+    expect(url.pathname).toMatch(/\/transactions$/);
+    expect(url.searchParams.get("include_failed")).toBe("true");
+    expect(url.searchParams.get("limit")).toBe("10");
+    expect(records.map((r) => r.successful)).toEqual([true, false]);
+  });
+
+  for (const name of ["getLedgerTransactions", "getAccountTransactions"] as const) {
+    const call = async (limit: number, cursor?: string) => {
+      const horizon = await import("./horizon");
+      return name === "getLedgerTransactions"
+        ? horizon.getLedgerTransactions(7, limit, cursor)
+        : horizon.getAccountTransactions("GA", limit, cursor);
+    };
+
+    describe(name, () => {
+      it("sends include_failed, order, limit and cursor", async () => {
+        const fetchMock = mockFetchOnce(page(1));
+        await call(3, "pt9");
+        const url = requested(fetchMock);
+        expect(url.pathname).toMatch(name === "getLedgerTransactions" ? /\/ledgers\/7\/transactions$/ : /\/accounts\/GA\/transactions$/);
+        expect(url.searchParams.get("include_failed")).toBe("true");
+        expect(url.searchParams.get("order")).toBe("desc");
+        expect(url.searchParams.get("limit")).toBe("3");
+        expect(url.searchParams.get("cursor")).toBe("pt9");
+      });
+
+      it("leaves cursor out when none is given", async () => {
+        const fetchMock = mockFetchOnce(page(1));
+        await call(3);
+        expect(requested(fetchMock).searchParams.has("cursor")).toBe(false);
+      });
+
+      it("returns the last paging token for a full page", async () => {
+        mockFetchOnce(page(3));
+        const result = await call(3);
+        expect(result.records).toHaveLength(3);
+        expect(result.nextCursor).toBe("pt2");
+      });
+
+      it("returns no cursor for a short page", async () => {
+        mockFetchOnce(page(2));
+        const result = await call(3);
+        expect(result.records).toHaveLength(2);
+        expect(result.nextCursor).toBeUndefined();
+      });
+
+      it("returns no cursor for an empty page", async () => {
+        mockFetchOnce(page(0));
+        const result = await call(3);
+        expect(result.records).toEqual([]);
+        expect(result.nextCursor).toBeUndefined();
+      });
+    });
+  }
+});
+
+describe("parseLedgerSequence (#424)", () => {
+  it("accepts digits within u32", async () => {
+    const { parseLedgerSequence } = await import("./horizon");
+    expect(parseLedgerSequence("12")).toBe(12);
+    expect(parseLedgerSequence("4294967295")).toBe(4_294_967_295);
+  });
+
+  it.each(["abc", "12abc", "1e9", "-1", "", "4294967296"])("rejects %j", async (seq) => {
+    const { parseLedgerSequence } = await import("./horizon");
+    expect(parseLedgerSequence(seq)).toBeNull();
   });
 });

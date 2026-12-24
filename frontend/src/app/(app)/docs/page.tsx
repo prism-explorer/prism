@@ -82,9 +82,11 @@ const endpoints: Endpoint[] = [
     method: "GET",
     path: "/api/tx/:hash",
     description:
-      "Transaction detail plus decoded Soroban invocation (function/args) and resource usage, if any.",
+      "Transaction detail plus decoded Soroban invocations (every contract call, function/args), deployments, events, failure, hostError and resource usage data, if any.",
     example:
       "/api/tx/c4a99120ad6b2c66d4b705b76e334f60c2c99af3f70d8b03be02c9df7dfe2fa6",
+    notes:
+      "`invocations` lists every contract call in operation order; `invocation` is the first of them for compatibility. `failure` is decoded from `resultXdr` when the transaction failed, `hostError` and `events` come from Soroban RPC, and `deployments` lists contract creations and WASM uploads.",
   },
   {
     method: "GET",
@@ -96,11 +98,11 @@ const endpoints: Endpoint[] = [
     method: "GET",
     path: "/api/account/:id",
     description:
-      "Account detail: sequence, subentry and signer counts, last modified ledger, thresholds, flags, and balances for a Stellar account (G... address).",
+      "Account detail: sequence, subentry and signer counts, last modified ledger, thresholds, flags, and balances for a Stellar account (G... or muxed M... address).",
     example:
       "/api/account/GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7",
     notes:
-      "Returns 400 for a malformed account ID, 404 if the account does not exist, and 502 if Horizon cannot be reached or fails.",
+      "Muxed M... addresses resolve to their base G... account and include the muxedId in the response. Returns 400 for an invalid checksum or malformed account ID, 404 if the account does not exist, and 502 if Horizon cannot be reached or fails.",
   },
 ];
 

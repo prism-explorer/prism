@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import InvocationHistory from "./InvocationHistory";
 import SectionHeader from "./SectionHeader";
@@ -42,6 +42,8 @@ export default function LiveInvocationHistory({
   const [firstPage, setFirstPage] = useState(initialItems);
   const [olderItems, setOlderItems] = useState<InvocationHistoryItem[]>([]);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
+  // Once pagination advances, only older-page responses own its cursor.
+  const hasLoadedOlder = useRef(false);
   const [error, setError] = useState<string | null>(initialError);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
@@ -61,7 +63,9 @@ export default function LiveInvocationHistory({
             return;
           }
           setFirstPage(data.invocations);
-          setNextCursor(data.nextCursor ?? null);
+          if (!hasLoadedOlder.current) {
+            setNextCursor(data.nextCursor ?? null);
+          }
           setError(null);
         } catch {
           setError("The invocations API could not be reached.");
@@ -80,6 +84,7 @@ export default function LiveInvocationHistory({
       );
       if (!res.ok) throw new Error("The invocations API could not be reached.");
       const data = await res.json();
+      hasLoadedOlder.current = true;
       setOlderItems((prev) =>
         appendUnique(
           prev,
