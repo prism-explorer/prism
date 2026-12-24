@@ -110,6 +110,19 @@ describe("GET /api/contract/[id]/storage/full", () => {
     expect(getFullStorageEntriesPage).not.toHaveBeenCalled();
   });
 
+  it("returns 503 when the indexer database query fails", async () => {
+    vi.mocked(getFullStorageEntriesPage).mockRejectedValue(
+      new Error("connect ECONNREFUSED 127.0.0.1:5432")
+    );
+
+    const res = await GET(makeRequest(), params);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: "Indexer database unavailable",
+    });
+  });
+
   it("round-trips a cursor through encode and decode", () => {
     const cursor = { durability: "temporary", keyDisplay: 'Note, "x"' };
     expect(decodeStorageCursor(encodeStorageCursor(cursor))).toEqual(cursor);
