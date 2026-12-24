@@ -4,6 +4,7 @@ import { parsePageRequest } from "@/lib/history-cursor";
 import { EVENT_PAGE_SIZE } from "@/lib/contract-lists";
 import { rateLimitRequest } from "@/lib/rate-limit";
 import { isContractId } from "@/lib/strkey-validation";
+import { isIndexerConfigured } from "@/lib/indexed-db";
 
 export const dynamic = "force-dynamic";
 
@@ -29,10 +30,17 @@ export async function GET(req: Request, { params }: Params) {
   const eventName = url.searchParams.get("eventName")?.trim() || null;
   const topicFilter = url.searchParams.get("topic")?.trim() || null;
 
-  const { items, nextCursor, error } = await getContractEventsPage(
-    params.id,
-    request
-  );
+  let page: Awaited<ReturnType<typeof getContractEventsPage>>;
+  try {
+    page = await getContractEventsPage(params.id, request);
+  } catch (error) {
+    if (!isIndexerConfigured()) throw error;
+    return NextResponse.json(
+      { error: "Indexer database unavailable" },
+      { status: 503 }
+    );
+  }
+  const { items, nextCursor, error } = page;
   if (error) {
     return NextResponse.json(
       { events: [], nextCursor: null, error },

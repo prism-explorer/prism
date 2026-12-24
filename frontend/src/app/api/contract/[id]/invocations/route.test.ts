@@ -10,9 +10,13 @@ vi.mock("@/lib/soroban", () => ({
 vi.mock("@/lib/rate-limit", () => ({
   rateLimitRequest: vi.fn(() => null),
 }));
+vi.mock("@/lib/indexed-db", () => ({
+  isIndexerConfigured: vi.fn(() => true),
+}));
 
 import { GET } from "./route";
 import { getInvocationHistoryPage } from "@/lib/soroban";
+import { isIndexerConfigured } from "@/lib/indexed-db";
 
 const CONTRACT_ID = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const params = { params: { id: CONTRACT_ID } };
@@ -24,6 +28,7 @@ afterEach(() => {
 
 describe("GET /api/contract/[id]/invocations", () => {
   it("returns 502 with the RPC error when the lookup fails", async () => {
+    vi.mocked(isIndexerConfigured).mockReturnValue(false);
     vi.mocked(getInvocationHistoryPage).mockResolvedValue({
       items: [],
       nextCursor: null,
@@ -40,7 +45,22 @@ describe("GET /api/contract/[id]/invocations", () => {
     });
   });
 
+  it("returns 503 when the indexer database query fails", async () => {
+    vi.mocked(isIndexerConfigured).mockReturnValue(true);
+    vi.mocked(getInvocationHistoryPage).mockRejectedValue(
+      new Error("connect ECONNREFUSED 127.0.0.1:5432")
+    );
+
+    const res = await GET(new Request(url), params);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: "Indexer database unavailable",
+    });
+  });
+
   it("returns the page with a 200 when the lookup succeeds", async () => {
+    vi.mocked(isIndexerConfigured).mockReturnValue(false);
     const txHash = "a".repeat(64);
     vi.mocked(getInvocationHistoryPage).mockResolvedValue({
       items: [
