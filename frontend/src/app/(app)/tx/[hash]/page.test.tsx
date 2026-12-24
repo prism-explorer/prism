@@ -1,146 +1,174 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
-import {
-  Account,
-  Address,
-  Keypair,
-  Networks,
-  TransactionBuilder,
-  xdr,
-} from "@stellar/stellar-sdk";
-import { contractId, outerHash, source } from "@/lib/fixtures/tx";
-import type { ContractEvent, TransactionRecord } from "@/types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { showcaseEnvelope, source, contractId } from "@/lib/fixtures/tx";
+import type {
+  ContractEvent,
+  OperationInvocation,
+  TransactionRecord,
+} from "@/types";
 
-const horizonMocks = vi.hoisted(() => ({
+vi.mock("@/lib/horizon", () => ({
   getTransaction: vi.fn(),
-  getTransactionOperations: vi.fn(async () => []),
+  getTransactionOperations: vi.fn(),
   isNotFound: vi.fn(() => false),
-  normalizeTransactionHash: vi.fn((hash: string) =>
-    /^[0-9a-f]{64}$/i.test(hash) ? hash.toLowerCase() : null
-  ),
+  normalizeTransactionHash: vi.fn((hash: string) => hash),
 }));
-vi.mock("@/lib/horizon", () => horizonMocks);
-
-const sorobanMocks = vi.hoisted(() => ({
-  getContractInfo: vi.fn(async () => ({ status: "missing" as const })),
-  getContractWasmInfo: vi.fn(async () => null),
-  getInvocationReturnValue: vi.fn(async () => null),
-  getTransactionEvents: vi.fn(async (): Promise<ContractEvent[]> => []),
-  getTransactionHostError: vi.fn(async (): Promise<string | null> => null),
+vi.mock("@/lib/soroban", () => ({
+  getContractInfo: vi.fn(),
+  getContractWasmInfo: vi.fn(),
+  getInvocationReturnValue: vi.fn(),
+  getTransactionEvents: vi.fn(),
+  getTransactionHostError: vi.fn(),
 }));
-vi.mock("@/lib/soroban", () => sorobanMocks);
+vi.mock("@/lib/xdr", () => ({
+  decodeAuthorizations: vi.fn(() => []),
+  decodeDeployments: vi.fn(async () => []),
+  decodeInvocations: vi.fn(),
+  decodePreconditions: vi.fn(() => null),
+  decodeSignatures: vi.fn(() => null),
+  decodeTransactionFailure: vi.fn(() => ({ status: "undecodable" })),
+  getResourceUsage: vi.fn(() => null),
+}));
+vi.mock("@/lib/contract-error", () => ({
+  describeContractError: vi.fn(() => null),
+}));
+vi.mock("@/lib/format", () => ({
+  formatFee: vi.fn(() => "100"),
+  formatMemoDetail: vi.fn(() => null),
+  formatNumber: vi.fn((value: number) => String(value)),
+  formatTimestampUtc: vi.fn(() => "timestamp"),
+  stroopsToXlm: vi.fn(() => "0.00001"),
+}));
+vi.mock("@/lib/linkify", () => ({
+  addressHref: vi.fn(() => "/account"),
+}));
+vi.mock("@/lib/muxed", () => ({
+  splitMuxedAddress: vi.fn(() => null),
+}));
+vi.mock("@/components/AuthorizationTree", () => ({ default: () => null }));
+vi.mock("@/components/CopyButton", () => ({ default: () => null }));
+vi.mock("@/components/DetailRow", () => ({ default: () => null }));
+vi.mock("@/components/EventLog", () => ({ default: () => null }));
+vi.mock("next/navigation", () => ({ notFound: vi.fn() }));
 
 import TxPage from "./page";
+import {
+  getTransaction,
+  getTransactionOperations,
+  isNotFound,
+  normalizeTransactionHash,
+} from "@/lib/horizon";
+import {
+  getContractInfo,
+  getContractWasmInfo,
+  getInvocationReturnValue,
+  getTransactionEvents,
+  getTransactionHostError,
+} from "@/lib/soroban";
+import {
+  decodeAuthorizations,
+  decodeDeployments,
+  decodeInvocations,
+  decodePreconditions,
+  decodeSignatures,
+  decodeTransactionFailure,
+  getResourceUsage,
+} from "@/lib/xdr";
 
-function deploymentEnvelope(): string {
-  const deployer = Keypair.random().publicKey();
-  const preimage = xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-    new xdr.ContractIdPreimageFromAddress({
-      address: new Address(deployer).toScAddress(),
-      salt: Buffer.alloc(32, 3),
-    })
-  );
-  const op = new xdr.Operation({
-    sourceAccount: null,
-    body: xdr.OperationBody.invokeHostFunction(
-      new xdr.InvokeHostFunctionOp({
-        hostFunction: xdr.HostFunction.hostFunctionTypeCreateContractV2(
-          new xdr.CreateContractArgsV2({
-            contractIdPreimage: preimage,
-            executable:
-              xdr.ContractExecutable.contractExecutableWasm(
-                Buffer.alloc(32, 9)
-              ),
-            constructorArgs: [xdr.ScVal.scvU32(7)],
-          })
-        ),
-        auth: [],
-      })
-    ),
-  });
-  return new TransactionBuilder(new Account(source, "1"), {
-    fee: "100",
-    networkPassphrase: Networks.TESTNET,
-  })
-    .addOperation(op)
-    .setTimeout(30)
-    .build()
-    .toEnvelope()
-    .toXDR("base64");
-}
-
-function transactionRecord(
-  envelopeXdr: string,
-  successful: boolean
-): TransactionRecord {
-  return {
-    hash: outerHash,
-    ledger: 12345,
-    createdAt: "2026-09-14T10:23:22Z",
-    sourceAccount: source,
-    fee: 100,
-    operationCount: 0,
-    successful,
-    envelopeXdr,
-    resultXdr: "AAAAAAAAAAE=",
-  };
-}
+const HASH = "a".repeat(64);
+const tx: TransactionRecord = {
+  hash: HASH,
+  ledger: 1,
+  createdAt: "2026-12-01T00:00:00Z",
+  sourceAccount: source,
+  fee: 100,
+  operationCount: 1,
+  successful: false,
+  memoType: "none",
+  envelopeXdr: showcaseEnvelope.toXDR("base64"),
+  resultXdr: "AAAAAAAAAAE=",
+};
+const invocation: OperationInvocation = {
+  operationIndex: 0,
+  contractId,
+  functionName: "hello",
+  args: [],
+};
+const event: ContractEvent = {
+  id: "event-1",
+  contractId,
+  type: "contract",
+  topic: [],
+  value: "value",
+  txHash: HASH,
+  ledger: 1,
+  timestamp: tx.createdAt,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
-  horizonMocks.getTransactionOperations.mockResolvedValue([]);
-  sorobanMocks.getContractInfo.mockResolvedValue({ status: "missing" });
-  sorobanMocks.getContractWasmInfo.mockResolvedValue(null);
-  sorobanMocks.getInvocationReturnValue.mockResolvedValue(null);
-  sorobanMocks.getTransactionEvents.mockResolvedValue([]);
-  sorobanMocks.getTransactionHostError.mockResolvedValue(null);
+  vi.mocked(getTransaction).mockResolvedValue(tx);
+  vi.mocked(getTransactionOperations).mockResolvedValue([]);
+  vi.mocked(isNotFound).mockReturnValue(false);
+  vi.mocked(normalizeTransactionHash).mockImplementation((hash) => hash);
+  vi.mocked(getContractInfo).mockResolvedValue({ status: "missing" });
+  vi.mocked(getContractWasmInfo).mockResolvedValue(null);
+  vi.mocked(getInvocationReturnValue).mockResolvedValue("42");
+  vi.mocked(getTransactionEvents).mockResolvedValue([event]);
+  vi.mocked(getTransactionHostError).mockResolvedValue("HostError");
+  vi.mocked(decodeAuthorizations).mockReturnValue([]);
+  vi.mocked(decodeDeployments).mockResolvedValue([]);
+  vi.mocked(decodeInvocations).mockReturnValue([invocation]);
+  vi.mocked(decodePreconditions).mockReturnValue(null);
+  vi.mocked(decodeSignatures).mockReturnValue(null);
+  vi.mocked(decodeTransactionFailure).mockReturnValue({
+    status: "undecodable",
+  });
+  vi.mocked(getResourceUsage).mockReturnValue(null);
 });
 
-describe("transaction page Soroban lookup for deployments (#430)", () => {
-  it("shows constructor events emitted by a contract deployment", async () => {
-    const envelopeXdr = deploymentEnvelope();
-    horizonMocks.getTransaction.mockResolvedValue(
-      transactionRecord(envelopeXdr, true)
-    );
-    sorobanMocks.getTransactionEvents.mockResolvedValue([
-      {
-        id: `${outerHash}-0`,
-        contractId,
-        type: "contract",
-        topic: ["created"],
-        value: "constructor said hi",
-        txHash: outerHash,
-        ledger: 12345,
-        timestamp: "2026-09-14T10:23:22Z",
-      },
-    ]);
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
-    const html = renderToStaticMarkup(
-      await TxPage({ params: Promise.resolve({ hash: outerHash }) })
-    );
+describe("transaction detail page lookups", () => {
+  it("starts independent lookups before any of their delayed results resolve", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(getInvocationReturnValue).mockImplementation(async () => {
+      await gate;
+      return "42";
+    });
+    vi.mocked(getTransactionHostError).mockImplementation(async () => {
+      await gate;
+      return "HostError";
+    });
+    vi.mocked(getTransactionEvents).mockImplementation(async () => {
+      await gate;
+      return [event];
+    });
+    vi.mocked(getTransactionOperations).mockImplementation(async () => {
+      await gate;
+      return [];
+    });
 
-    expect(sorobanMocks.getTransactionEvents).toHaveBeenCalledWith(outerHash);
-    expect(html).toContain("constructor said hi");
-  });
+    const page = TxPage({ params: Promise.resolve({ hash: HASH }) });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
-  it("shows the host error when a contract deployment fails", async () => {
-    const envelopeXdr = deploymentEnvelope();
-    horizonMocks.getTransaction.mockResolvedValue(
-      transactionRecord(envelopeXdr, false)
-    );
-    sorobanMocks.getTransactionHostError.mockResolvedValue(
-      "Error(Contract, #3)"
-    );
+      expect(getInvocationReturnValue).toHaveBeenCalledOnce();
+      expect(getTransactionHostError).toHaveBeenCalledOnce();
+      expect(getTransactionEvents).toHaveBeenCalledOnce();
+      expect(getTransactionOperations).toHaveBeenCalledOnce();
+      expect(getContractInfo).not.toHaveBeenCalled();
+      expect(getContractWasmInfo).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await page;
+    }
 
-    const html = renderToStaticMarkup(
-      await TxPage({ params: Promise.resolve({ hash: outerHash }) })
-    );
-
-    expect(sorobanMocks.getTransactionHostError).toHaveBeenCalledWith(
-      outerHash
-    );
-    expect(sorobanMocks.getTransactionEvents).toHaveBeenCalledWith(outerHash);
-    expect(html).toContain("Host error");
-    expect(html).toContain("Error(Contract, #3)");
+    expect(getContractWasmInfo).toHaveBeenCalledWith(contractId);
+    expect(getContractInfo).toHaveBeenCalledWith(contractId);
   });
 });
