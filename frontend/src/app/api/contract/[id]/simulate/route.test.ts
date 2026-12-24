@@ -413,3 +413,53 @@ describe("POST /api/contract/[id]/simulate — declared functions (#231)", () =>
     );
   });
 });
+
+describe("POST /api/contract/[id]/simulate — error status codes (#432)", () => {
+  it("returns 200 on a contract error", async () => {
+    vi.mocked(getContractWasmInfo).mockResolvedValue(null);
+    vi.mocked(simulateInvocation).mockResolvedValue({
+      success: false,
+      error: "HostError: Error(Contract, #1)",
+    });
+
+    const res = await POST(makeRequest({ functionName: "boom" }), params);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      success: false,
+      error: "HostError: Error(Contract, #1)",
+    });
+  });
+
+  it("returns 200 when restore is required", async () => {
+    vi.mocked(getContractWasmInfo).mockResolvedValue(null);
+    vi.mocked(simulateInvocation).mockResolvedValue({
+      success: false,
+      error: "Simulation requires restoring archived entries",
+      needsRestore: { minResourceFeeStroops: "12345" },
+    });
+
+    const res = await POST(makeRequest({ functionName: "read" }), params);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      success: false,
+      error: "Simulation requires restoring archived entries",
+      needsRestore: { minResourceFeeStroops: "12345" },
+    });
+  });
+
+  it("returns 502 on an RPC error and strips transportError", async () => {
+    vi.mocked(getContractWasmInfo).mockResolvedValue(null);
+    vi.mocked(simulateInvocation).mockResolvedValue({
+      success: false,
+      error: "fetch failed",
+      transportError: true,
+    });
+
+    const res = await POST(makeRequest({ functionName: "hello" }), params);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      success: false,
+      error: "fetch failed",
+    });
+  });
+});

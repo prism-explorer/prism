@@ -82,9 +82,11 @@ const endpoints: Endpoint[] = [
     method: "GET",
     path: "/api/tx/:hash",
     description:
-      "Transaction detail plus decoded Soroban invocation (function/args) and resource usage, if any.",
+      "Transaction detail plus decoded Soroban invocations (every contract call, function/args), deployments, events, failure, hostError and resource usage data, if any.",
     example:
       "/api/tx/c4a99120ad6b2c66d4b705b76e334f60c2c99af3f70d8b03be02c9df7dfe2fa6",
+    notes:
+      "`invocations` lists every contract call in operation order; `invocation` is the first of them for compatibility. `failure` is decoded from `resultXdr` when the transaction failed, `hostError` and `events` come from Soroban RPC, and `deployments` lists contract creations and WASM uploads.",
   },
   {
     method: "GET",

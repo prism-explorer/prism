@@ -64,7 +64,8 @@ export const openApiDocument = {
             name: "deep",
             in: "query",
             required: false,
-            description: "Set to `1` to check Horizon, Soroban RPC and the indexer database.",
+            description:
+              "Set to `1` to check Horizon, Soroban RPC and the indexer database.",
             schema: { type: "string", enum: ["1"] },
           },
         ],
@@ -107,7 +108,11 @@ export const openApiDocument = {
       get: {
         summary: "A transaction, with its decoded Soroban invocation",
         parameters: [
-          idParam("hash", "Transaction hash (64 hex characters).", "^[0-9a-fA-F]{64}$"),
+          idParam(
+            "hash",
+            "Transaction hash (64 hex characters).",
+            "^[0-9a-fA-F]{64}$"
+          ),
         ],
         responses: {
           "200": json("Transaction", ref("TransactionDetail")),
@@ -206,7 +211,8 @@ export const openApiDocument = {
             name: "kind",
             in: "query",
             required: true,
-            description: "Soroban spec type of the key, such as `symbol` or `u32`.",
+            description:
+              "Soroban spec type of the key, such as `symbol` or `u32`.",
             schema: { type: "string" },
           },
           {
@@ -245,7 +251,8 @@ export const openApiDocument = {
     },
     "/api/contract/{id}/simulate": {
       post: {
-        summary: "Simulate a contract call (same-origin only, not CORS-enabled)",
+        summary:
+          "Simulate a contract call (same-origin only, not CORS-enabled)",
         parameters: [CONTRACT_ID],
         requestBody: {
           required: true,
@@ -256,6 +263,7 @@ export const openApiDocument = {
           "400": json("Invalid request", ref("SimulationResult")),
           "413": errorBody("Request body too large"),
           "429": tooMany,
+          "502": json("RPC unavailable", ref("SimulationResult")),
         },
       },
     },
@@ -263,7 +271,8 @@ export const openApiDocument = {
   components: {
     responses: {
       TooManyRequests: {
-        description: "Rate limit exceeded. Retry after the number of seconds in `Retry-After`.",
+        description:
+          "Rate limit exceeded. Retry after the number of seconds in `Retry-After`.",
         headers: {
           "Retry-After": {
             description: "Seconds until the rate limit window resets.",
@@ -310,7 +319,13 @@ export const openApiDocument = {
       },
       Transaction: {
         type: "object",
-        required: ["hash", "ledger", "createdAt", "sourceAccount", "successful"],
+        required: [
+          "hash",
+          "ledger",
+          "createdAt",
+          "sourceAccount",
+          "successful",
+        ],
         properties: {
           hash: { type: "string" },
           ledger: { type: "integer" },
@@ -341,13 +356,95 @@ export const openApiDocument = {
       },
       TransactionDetail: {
         description:
-          "A transaction plus fields decoded from its envelope. They are null when the envelope can't be decoded or the transaction has no invocation.",
+          "A transaction plus fields decoded from its envelope, its result XDR and Soroban RPC. Decoded fields are null or empty when the envelope can't be decoded or the transaction has no invocation.",
         allOf: [
           ref("Transaction"),
           {
             type: "object",
             properties: {
-              invocation: { type: "object", nullable: true },
+              invocation: {
+                type: "object",
+                nullable: true,
+                description:
+                  "The first contract call, kept for compatibility with `invocations[0]`.",
+                properties: {
+                  operationIndex: { type: "integer" },
+                  contractId: { type: "string" },
+                  functionName: { type: "string" },
+                  args: { type: "array", items: { type: "string" } },
+                },
+              },
+              invocations: {
+                type: "array",
+                description:
+                  "Every InvokeHostFunction contract call in the transaction, in operation order.",
+                items: {
+                  type: "object",
+                  properties: {
+                    operationIndex: { type: "integer" },
+                    contractId: { type: "string" },
+                    functionName: { type: "string" },
+                    args: { type: "array", items: { type: "string" } },
+                  },
+                },
+              },
+              failure: {
+                type: "object",
+                nullable: true,
+                description:
+                  "Decoded result XDR when the transaction failed; null on success or when the result can't be decoded.",
+                properties: {
+                  resultCode: { type: "string" },
+                  innerResultCode: { type: "string" },
+                  operations: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        index: { type: "integer" },
+                        code: { type: "string" },
+                        failed: { type: "boolean" },
+                      },
+                    },
+                  },
+                },
+              },
+              hostError: {
+                ...nullableString,
+                description:
+                  "The host error from Soroban RPC diagnostic events for a failed contract transaction, or null.",
+              },
+              events: {
+                type: "array",
+                description:
+                  "Events emitted by the transaction, from RPC or the indexer.",
+                items: ref("ContractEvent"),
+              },
+              deployments: {
+                type: "array",
+                description:
+                  "Contract creations and WASM uploads in the transaction, in operation order.",
+                items: {
+                  type: "object",
+                  properties: {
+                    operationIndex: { type: "integer" },
+                    kind: {
+                      type: "string",
+                      enum: [
+                        "createContract",
+                        "createContractV2",
+                        "uploadWasm",
+                      ],
+                    },
+                    wasmHash: nullableString,
+                    wasmSize: { type: "integer" },
+                    constructorArgs: {
+                      type: "array",
+                      items: { type: "string" },
+                    },
+                  },
+                },
+              },
               resources: { type: "object", nullable: true },
               returnValue: nullableString,
             },
@@ -506,7 +603,16 @@ export const openApiDocument = {
       },
       ContractEvent: {
         type: "object",
-        required: ["id", "contractId", "type", "topic", "value", "txHash", "ledger", "timestamp"],
+        required: [
+          "id",
+          "contractId",
+          "type",
+          "topic",
+          "value",
+          "txHash",
+          "ledger",
+          "timestamp",
+        ],
         properties: {
           id: { type: "string" },
           contractId: { type: "string" },
@@ -564,14 +670,16 @@ export const openApiDocument = {
                 value: { type: "string" },
                 type: {
                   type: "string",
-                  description: "Optional; taken from the contract's spec when left out.",
+                  description:
+                    "Optional; taken from the contract's spec when left out.",
                 },
               },
             },
           },
           types: {
             type: "array",
-            description: "Optional contract type definitions for structured arguments.",
+            description:
+              "Optional contract type definitions for structured arguments.",
             items: { type: "object" },
           },
         },

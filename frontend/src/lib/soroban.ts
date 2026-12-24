@@ -29,10 +29,12 @@ import {
   decodeSimulationEvents,
   decodeSimulationFootprint,
   describeAuthorizations,
+  getSorobanResourceFeeCharges,
   parseContractWasmSpec,
   scValToDisplay,
   scValTypeLabel,
   type ParsedTypeDef,
+  type SorobanResourceFeeCharges,
 } from "./xdr";
 import { config } from "./config";
 // Re-exported for callers that already import key helpers from this module.
@@ -648,6 +650,22 @@ async function getInvocationHistoryFromRpc(
   };
 }
 
+async function fetchTransaction(
+  txHash: string
+): Promise<rpc.Api.GetTransactionResponse | null> {
+  try {
+    return await server().getTransaction(txHash);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Request-scoped, memoised transaction lookup. Multiple callers within the same
+ * server request share a single RPC getTransaction call.
+ */
+const getCachedTransaction = cache(fetchTransaction);
+
 export async function getInvocationReturnValue(
   txHash: string
 ): Promise<string | null> {
@@ -658,10 +676,25 @@ export async function getInvocationReturnValue(
     console.error("Failed to retrieve indexed invocation return value:", err);
   }
 
+  const res = await getCachedTransaction(txHash);
+  if (!res || res.status !== rpc.Api.GetTransactionStatus.SUCCESS) return null;
+  return res.returnValue ? scValToDisplay(res.returnValue) : null;
+}
+
+/**
+ * Charged Soroban resource fees from RPC transaction meta (ext v1). Null when
+ * unavailable (non-Soroban tx, meta missing, or RPC not reachable).
+ */
+export async function getTransactionResourceFeeCharges(
+  txHash: string
+): Promise<SorobanResourceFeeCharges | null> {
   try {
     const res = await server().getTransaction(txHash);
-    if (res.status !== rpc.Api.GetTransactionStatus.SUCCESS) return null;
-    return res.returnValue ? scValToDisplay(res.returnValue) : null;
+    if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return null;
+    const meta = (res as { resultMetaXdr?: xdr.TransactionMeta; resultMeta?: xdr.TransactionMeta })
+      .resultMetaXdr ?? (res as { resultMeta?: xdr.TransactionMeta }).resultMeta;
+    if (!meta) return null;
+    return getSorobanResourceFeeCharges(meta);
   } catch {
     return null;
   }
@@ -728,9 +761,9 @@ export async function getTransactionEvents(
     console.error("Failed to retrieve indexed transaction events:", err);
   }
 
+  const res = await getCachedTransaction(txHash);
+  if (!res || res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return [];
   try {
-    const res = await server().getTransaction(txHash);
-    if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return [];
     return contractEventsFromRpc(
       res.events.contractEventsXdr,
       txHash,
@@ -770,9 +803,9 @@ export function hostErrorFromDiagnostics(
 export async function getTransactionHostError(
   txHash: string
 ): Promise<string | null> {
+  const res = await getCachedTransaction(txHash);
+  if (!res || res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return null;
   try {
-    const res = await server().getTransaction(txHash);
-    if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return null;
     return hostErrorFromDiagnostics(res.diagnosticEventsXdr ?? []);
   } catch {
     return null;
@@ -834,6 +867,8 @@ export interface SimulationResult {
   success: boolean;
   returnValue?: string;
   error?: string;
+  /** True when RPC could not be reached or failed before answering. */
+  transportError?: boolean;
   resourceFeeStroops?: string;
   instructions?: number;
   /** Decoded authorization entries (signer + call tree) from `result.auth`. */
@@ -854,15 +889,28 @@ export async function simulateInvocation(
   /** G… account to simulate as. A random, unfunded one is used when left out. */
   sourceAddress?: string
 ): Promise<SimulationResult> {
+  if (sourceAddress !== undefined && !isAccountId(sourceAddress)) {
+    return { success: false, error: "Invalid source account address" };
+  }
+
+  let source: Account;
+  if (sourceAddress) {
+    try {
+      // A chosen account is loaded so the transaction carries its real sequence number.
+      source = await server().getAccount(sourceAddress);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/account not found/i.test(message)) {
+        return { success: false, error: message };
+      }
+      return { success: false, error: message, transportError: true };
+    }
+  } else {
+    source = new Account(Keypair.random().publicKey(), "0");
+  }
+
   try {
     const network = config.networkPassphrase;
-    if (sourceAddress !== undefined && !isAccountId(sourceAddress)) {
-      return { success: false, error: "Invalid source account address" };
-    }
-    // A chosen account is loaded so the transaction carries its real sequence number.
-    const source = sourceAddress
-      ? await server().getAccount(sourceAddress)
-      : new Account(Keypair.random().publicKey(), "0");
     const contract = new Contract(contractId);
     const tx = new TransactionBuilder(source, {
       fee: BASE_FEE,
@@ -872,7 +920,17 @@ export async function simulateInvocation(
       .setTimeout(30)
       .build();
 
-    const sim = await server().simulateTransaction(tx);
+    let sim: rpc.Api.SimulateTransactionResponse;
+    try {
+      sim = await server().simulateTransaction(tx);
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        transportError: true,
+      };
+    }
+
     if (rpc.Api.isSimulationError(sim)) {
       return { success: false, error: sim.error };
     }

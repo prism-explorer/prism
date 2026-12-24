@@ -260,7 +260,7 @@ export async function getRecentTransactions(
   limit = 20
 ): Promise<TransactionRecord[]> {
   const data = await get<HorizonPage<HorizonTransaction>>(
-    `/transactions?order=desc&limit=${limit}`
+    `/transactions?order=desc&limit=${limit}&include_failed=true`
   );
   return data._embedded.records.map(mapTransaction);
 }
@@ -275,7 +275,11 @@ export async function getAccountTransactions(
   limit = 20,
   cursor?: string
 ): Promise<{ records: TransactionRecord[]; nextCursor?: string }> {
-  const params = new URLSearchParams({ order: "desc", limit: String(limit) });
+  const params = new URLSearchParams({
+    order: "desc",
+    limit: String(limit),
+    include_failed: "true",
+  });
   if (cursor) params.append("cursor", cursor);
   const data = await get<HorizonPage<HorizonTransaction>>(
     `/accounts/${encodeURIComponent(id)}/transactions?${params}`
@@ -283,12 +287,21 @@ export async function getAccountTransactions(
 
   const records = data._embedded.records.map(mapTransaction);
 
-  // The cursor for the next page is the paging_token of the last record
+  // A short page is the last one, so it offers no cursor to an empty page.
   const nextCursor =
-    records.length > 0 ? records[records.length - 1].pagingToken : undefined;
+    records.length === limit ? records[records.length - 1].pagingToken : undefined;
 
   return { records, nextCursor };
 }
+
+/** A ledger sequence from a URL: digits only, within u32. Null otherwise. */
+export function parseLedgerSequence(seq: string): number | null {
+  if (!/^\d+$/.test(seq)) return null;
+  const n = parseInt(seq, 10);
+  return n <= 4_294_967_295 ? n : null;
+}
+
+export const LEDGER_TX_PAGE_SIZE = 100;
 
 /**
  * Fetch all transactions in a ledger. Issue #279.
@@ -298,7 +311,11 @@ export async function getLedgerTransactions(
   limit = 20,
   cursor?: string
 ): Promise<{ records: TransactionRecord[]; nextCursor?: string }> {
-  const params = new URLSearchParams({ order: "desc", limit: String(limit) });
+  const params = new URLSearchParams({
+    order: "desc",
+    limit: String(limit),
+    include_failed: "true",
+  });
   if (cursor) params.append("cursor", cursor);
   const data = await get<HorizonPage<HorizonTransaction>>(
     `/ledgers/${sequence}/transactions?${params}`,
@@ -306,8 +323,9 @@ export async function getLedgerTransactions(
   );
 
   const records = data._embedded.records.map(mapTransaction);
+  // A short page is the last one, so it offers no cursor to an empty page.
   const nextCursor =
-    records.length > 0 ? records[records.length - 1].pagingToken : undefined;
+    records.length === limit ? records[records.length - 1].pagingToken : undefined;
 
   return { records, nextCursor };
 }
@@ -329,8 +347,27 @@ export async function getNetworkPulse(): Promise<NetworkPulse> {
   const data = await get<HorizonPage<HorizonLedger>>(
     "/ledgers?order=desc&limit=10"
   );
-  const records = data._embedded.records;
+  const records = data._embedded?.records ?? [];
+  if (records.length === 0) {
+    return {
+      sequence: 0,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: 0,
+      baseFee: 0,
+    };
+  }
+
   const latest = records[0];
+  if (records.length < 2) {
+    return {
+      sequence: latest.sequence,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: latest.operation_count,
+      baseFee: latest.base_fee_in_stroops,
+    };
+  }
 
   // Average close times and transaction counts across all 10 ledgers
   let totalCloseTime = 0;

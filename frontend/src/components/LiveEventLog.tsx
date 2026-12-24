@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import EventLog from "./EventLog";
 import SectionHeader from "./SectionHeader";
 import { appendUnique, mergeVisible } from "@/lib/list-pagination";
@@ -42,6 +42,8 @@ export default function LiveEventLog({
   const [firstPage, setFirstPage] = useState(initialEvents);
   const [olderEvents, setOlderEvents] = useState<ContractEvent[]>([]);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
+  // Once pagination advances, only older-page responses own its cursor.
+  const hasLoadedOlder = useRef(false);
   const [error, setError] = useState<string | null>(initialError);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
@@ -90,7 +92,9 @@ export default function LiveEventLog({
           return result.pauseMs;
         }
         setFirstPage(result.data.events);
-        setNextCursor(result.data.nextCursor ?? null);
+        if (!hasLoadedOlder.current) {
+          setNextCursor(result.data.nextCursor ?? null);
+        }
         setError(null);
       },
     });
@@ -107,6 +111,7 @@ export default function LiveEventLog({
       if (!res.ok) throw new Error("The events API could not be reached.");
       const data = await res.json();
       if (data.error) throw new Error(data.error);
+      hasLoadedOlder.current = true;
       setOlderEvents((prev) =>
         appendUnique(prev, data.events as ContractEvent[], (event) => event.id)
       );
