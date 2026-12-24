@@ -40,26 +40,59 @@ describe("getLatestLedger", () => {
 });
 
 describe("getNetworkPulse", () => {
+  function ledger(
+    sequence: number,
+    closedAt: string,
+    successful = 0,
+    failed = 0,
+    operationCount = 0
+  ) {
+    return {
+      sequence,
+      closed_at: closedAt,
+      operation_count: operationCount,
+      base_fee_in_stroops: 100,
+      successful_transaction_count: successful,
+      failed_transaction_count: failed,
+    };
+  }
+
+  it("returns zero rates when there are no ledgers", async () => {
+    mockFetchOnce({ _embedded: { records: [] } });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse).toEqual({
+      sequence: 0,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: 0,
+      baseFee: 0,
+    });
+  });
+
+  it("returns zero rates for a single ledger, keeping its snapshot fields", async () => {
+    mockFetchOnce({
+      _embedded: {
+        records: [ledger(100, "2026-08-10T00:00:10Z", 7, 2, 20)],
+      },
+    });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse).toEqual({
+      sequence: 100,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: 20,
+      baseFee: 100,
+    });
+  });
+
   it("computes TPS and close time from the two most recent ledgers", async () => {
     mockFetchOnce({
       _embedded: {
         records: [
-          {
-            sequence: 100,
-            closed_at: "2026-08-10T00:00:10Z",
-            operation_count: 20,
-            base_fee_in_stroops: 100,
-            successful_transaction_count: 8,
-            failed_transaction_count: 2,
-          },
-          {
-            sequence: 99,
-            closed_at: "2026-08-10T00:00:05Z",
-            operation_count: 15,
-            base_fee_in_stroops: 100,
-            successful_transaction_count: 5,
-            failed_transaction_count: 0,
-          },
+          ledger(100, "2026-08-10T00:00:10Z", 8, 2, 20),
+          ledger(99, "2026-08-10T00:00:05Z", 5, 0, 15),
         ],
       },
     });
@@ -68,6 +101,26 @@ describe("getNetworkPulse", () => {
     expect(pulse.closeTimeSeconds).toBe(5);
     expect(pulse.transactionsPerSecond).toBe(2); // 10 txs / 5s
     expect(pulse.sequence).toBe(100);
+  });
+
+  it("averages TPS and close time across ten ledgers", async () => {
+    const base = Date.UTC(2026, 7, 10, 0, 0, 50);
+    const records = Array.from({ length: 10 }, (_, i) =>
+      ledger(
+        100 - i,
+        new Date(base - i * 5_000).toISOString(),
+        2,
+        1,
+        10 - i
+      )
+    );
+    mockFetchOnce({ _embedded: { records } });
+    const { getNetworkPulse } = await import("./horizon");
+    const pulse = await getNetworkPulse();
+    expect(pulse.closeTimeSeconds).toBe(5);
+    expect(pulse.transactionsPerSecond).toBeCloseTo(0.6); // 27 txs / 45s
+    expect(pulse.sequence).toBe(100);
+    expect(pulse.operationCount).toBe(10);
   });
 });
 

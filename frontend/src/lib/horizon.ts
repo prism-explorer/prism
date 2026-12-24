@@ -329,8 +329,27 @@ export async function getNetworkPulse(): Promise<NetworkPulse> {
   const data = await get<HorizonPage<HorizonLedger>>(
     "/ledgers?order=desc&limit=10"
   );
-  const records = data._embedded.records;
+  const records = data._embedded?.records ?? [];
+  if (records.length === 0) {
+    return {
+      sequence: 0,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: 0,
+      baseFee: 0,
+    };
+  }
+
   const latest = records[0];
+  if (records.length < 2) {
+    return {
+      sequence: latest.sequence,
+      transactionsPerSecond: 0,
+      closeTimeSeconds: 0,
+      operationCount: latest.operation_count,
+      baseFee: latest.base_fee_in_stroops,
+    };
+  }
 
   // Average close times and transaction counts across all 10 ledgers
   let totalCloseTime = 0;
