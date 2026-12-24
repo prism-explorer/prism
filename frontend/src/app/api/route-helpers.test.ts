@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/soroban", () => ({
+  getTransactionHostError: vi.fn().mockResolvedValue(null),
+  getTransactionEvents: vi.fn().mockResolvedValue([]),
   getContractInfo: vi.fn().mockResolvedValue({
     id: "test-id",
     name: "Test Contract",
@@ -27,10 +29,13 @@ vi.mock("@/lib/horizon", () => ({
     envelopeXdr: "mock-xdr",
     fee: 100,
   }),
+  isNotFound: vi.fn(() => false),
+  normalizeTransactionHash: vi.fn((hash: string) => hash),
 }));
 
 vi.mock("@/lib/rate-limit", () => ({
   rateLimitRequest: vi.fn().mockResolvedValue(null),
+  getRateLimitResult: vi.fn().mockResolvedValue({ result: null, headers: {} }),
 }));
 
 vi.mock("@/lib/indexed-db", () => ({
@@ -56,6 +61,9 @@ vi.mock("@/lib/contract-lists", () => ({
 vi.mock("@/lib/xdr", () => ({
   coerceArgInput: vi.fn((value: string) => value),
   decodeInvocation: vi.fn(() => null),
+  decodeInvocations: vi.fn(() => []),
+  decodeDeployments: vi.fn(async () => []),
+  decodeTransactionFailure: vi.fn(() => ({ status: "undecodable" })),
   getResourceUsage: vi.fn(() => null),
 }));
 
