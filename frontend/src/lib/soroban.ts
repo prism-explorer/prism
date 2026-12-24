@@ -867,6 +867,8 @@ export interface SimulationResult {
   success: boolean;
   returnValue?: string;
   error?: string;
+  /** True when RPC could not be reached or failed before answering. */
+  transportError?: boolean;
   resourceFeeStroops?: string;
   instructions?: number;
   /** Decoded authorization entries (signer + call tree) from `result.auth`. */
@@ -887,15 +889,28 @@ export async function simulateInvocation(
   /** G… account to simulate as. A random, unfunded one is used when left out. */
   sourceAddress?: string
 ): Promise<SimulationResult> {
+  if (sourceAddress !== undefined && !isAccountId(sourceAddress)) {
+    return { success: false, error: "Invalid source account address" };
+  }
+
+  let source: Account;
+  if (sourceAddress) {
+    try {
+      // A chosen account is loaded so the transaction carries its real sequence number.
+      source = await server().getAccount(sourceAddress);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/account not found/i.test(message)) {
+        return { success: false, error: message };
+      }
+      return { success: false, error: message, transportError: true };
+    }
+  } else {
+    source = new Account(Keypair.random().publicKey(), "0");
+  }
+
   try {
     const network = config.networkPassphrase;
-    if (sourceAddress !== undefined && !isAccountId(sourceAddress)) {
-      return { success: false, error: "Invalid source account address" };
-    }
-    // A chosen account is loaded so the transaction carries its real sequence number.
-    const source = sourceAddress
-      ? await server().getAccount(sourceAddress)
-      : new Account(Keypair.random().publicKey(), "0");
     const contract = new Contract(contractId);
     const tx = new TransactionBuilder(source, {
       fee: BASE_FEE,
@@ -905,7 +920,17 @@ export async function simulateInvocation(
       .setTimeout(30)
       .build();
 
-    const sim = await server().simulateTransaction(tx);
+    let sim: rpc.Api.SimulateTransactionResponse;
+    try {
+      sim = await server().simulateTransaction(tx);
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+        transportError: true,
+      };
+    }
+
     if (rpc.Api.isSimulationError(sim)) {
       return { success: false, error: sim.error };
     }
