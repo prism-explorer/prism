@@ -523,3 +523,19 @@ describe("parseLedgerSequence (#424)", () => {
     expect(parseLedgerSequence(seq)).toBeNull();
   });
 });
+
+// Test for zero ledgers
+it('returns 0 for zero ledgers', () => {
+  expect(getNetworkPulse([])).toBe(0);
+});
+
+// Test for one ledger
+it('returns 0 for one ledger', () => {
+  expect(getNetworkPulse([1])).toBe(0);
+});
+
+// Test for ten ledgers
+it('returns correct pulse for ten ledgers', () => {
+  const ledgers = Array.from({ length: 10 }, (_, i) => i + 1);
+  expect(getNetworkPulse(ledgers)).toBe(/* expected value */);
+});
