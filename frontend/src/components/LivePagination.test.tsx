@@ -100,6 +100,16 @@ for (const endpoint of ["events", "invocations"] as const) {
         await polling.refresh!();
       });
     }
+    it("delays the next poll according to Retry-After on a 429", async () => {
+      await mount();
+      fetchMock.mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { "Retry-After": "60" } })
+      );
+      await act(async () => {
+        expect(await polling.refresh!()).toBe(60_000);
+      });
+      expect(container.textContent).toContain("first");
+    });
     it("loads page three after loading page two and refreshing the first page", async () => {
       await mount();
       fetchMock.mockResolvedValueOnce(response("second", "page3"));

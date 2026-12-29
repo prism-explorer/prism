@@ -55,21 +55,29 @@ export default function LiveInvocationHistory({
     return startVisibilityPolling({
       intervalMs,
       refresh: async () => {
-        try {
-          const res = await fetch(`/api/contract/${contractId}/invocations`);
-          const data = await res.json();
-          if (!res.ok || data.error) {
-            setError(data.error ?? "The RPC node rejected the request.");
-            return;
-          }
-          setFirstPage(data.invocations);
-          if (!hasLoadedOlder.current) {
-            setNextCursor(data.nextCursor ?? null);
-          }
-          setError(null);
-        } catch {
-          setError("The invocations API could not be reached.");
+        const result = await pollJson<{
+          invocations: InvocationHistoryItem[];
+          nextCursor?: string | null;
+          error?: string;
+        }>(`/api/contract/${contractId}/invocations`, backoff);
+        if (!result.ok) {
+          setError(
+            result.body?.error ??
+              (result.status === null
+                ? "The invocations API could not be reached."
+                : "The RPC node rejected the request.")
+          );
+          return result.pauseMs;
         }
+        if (result.data.error) {
+          setError(result.data.error);
+          return;
+        }
+        setFirstPage(result.data.invocations);
+        if (!hasLoadedOlder.current) {
+          setNextCursor(result.data.nextCursor ?? null);
+        }
+        setError(null);
       },
     });
   }, [contractId, intervalMs]);
