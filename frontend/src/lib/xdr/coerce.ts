@@ -167,6 +167,10 @@ export function coerceArgInput(
     return nativeToScVal(parseInteger(raw, specType, INTEGER_BOUNDS.i128), {
       type: "i128",
     });
+  if (t === "u256" || t === "i256")
+    return nativeToScVal(parseInteger(raw, specType, INTEGER_BOUNDS[t]), {
+      type: t,
+    });
   if (t === "symbol") {
     const symbol = raw.trim();
     if (symbol.length === 0 || symbol.length > 32 || !/^[A-Za-z0-9_]+$/.test(symbol)) {
