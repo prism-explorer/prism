@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { xdr } from "@stellar/stellar-sdk";
+import { describe, expect, it, vi } from "vitest";
+import successfulInvoke from "./fixtures/successful-invoke.json" with { type: "json" };
 import {
   backoffDelay,
   commitPage,
@@ -98,17 +100,27 @@ describe("commitPage", () => {
    * from the named table's write, after earlier writes in the same transaction.
    */
   function fakeClient(failOn?: "indexerCursor") {
+    const writeStorage = vi.fn(async () => ({ count: 0 }));
     const committed = {
+      invocations: [] as unknown[],
       gaps: [] as unknown[],
       cursor: { lastLedger: 100, paginationCursor: null as string | null },
     };
     const client = {
       $transaction: async (fn: (db: unknown) => Promise<void>) => {
         const staged = {
+          invocations: [] as unknown[],
           gaps: [] as unknown[],
           cursor: undefined as undefined | typeof committed.cursor,
         };
         const db = {
+          invocation: {
+            createMany: async ({ data }: { data: unknown[] }) => {
+              staged.invocations.push(...data);
+              return { count: data.length };
+            },
+          },
+          storageChange: { createMany: writeStorage },
           indexerGap: {
             create: async ({ data }: { data: unknown }) => {
               staged.gaps.push(data);
@@ -123,12 +135,47 @@ describe("commitPage", () => {
           },
         };
         await fn(db);
+        committed.invocations.push(...staged.invocations);
         committed.gaps.push(...staged.gaps);
         committed.cursor = staged.cursor ?? committed.cursor;
       },
     };
-    return { client: client as unknown as Client, committed };
+    return { client: client as unknown as Client, committed, writeStorage };
   }
+
+  it("rolls back a failed page without retrying the write inside the transaction", async () => {
+    const { client, committed, writeStorage } = fakeClient();
+    const failure = new Error("storage write failed");
+    writeStorage.mockRejectedValue(failure);
+    const tx = {
+      txHash: successfulInvoke.hash,
+      ledger: successfulInvoke.ledger,
+      createdAt: 1_700_000_000,
+      status: successfulInvoke.status,
+      envelopeXdr: xdr.TransactionEnvelope.fromXDR(
+        successfulInvoke.envelopeXdr,
+        "base64"
+      ),
+      resultMetaXdr: xdr.TransactionMeta.fromXDR(
+        successfulInvoke.resultMetaXdr,
+        "base64"
+      ),
+    } as Parameters<typeof commitPage>[0][number];
+
+    await expect(
+      commitPage(
+        [tx],
+        { lastLedger: tx.ledger, paginationCursor: "next" },
+        client
+      )
+    ).rejects.toBe(failure);
+    expect(writeStorage).toHaveBeenCalledTimes(1);
+    expect(committed.invocations).toEqual([]);
+    expect(committed.cursor).toEqual({
+      lastLedger: 100,
+      paginationCursor: null,
+    });
+  });
 
   it("applies the gap record and the cursor together", async () => {
     const { client, committed } = fakeClient();
