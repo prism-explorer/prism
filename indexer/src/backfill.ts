@@ -1,8 +1,10 @@
-import { prisma, getBackfillCursor, setBackfillCursor, type Db } from "./db.js";
-import { PAGE_LIMIT, processTransaction, server } from "./index.js";
+import { pathToFileURL } from "node:url";
+import type { rpc } from "@stellar/stellar-sdk";
+import { prisma, getBackfillCursor, setBackfillCursor } from "./db.js";
+import { createRpcServer, PAGE_LIMIT, processTransaction } from "./index.js";
 
 export async function commitBackfillPage(
-  transactions: (typeof server.getTransactions extends (...args: any) => Promise<infer R> ? R : never)["transactions"],
+  transactions: rpc.Api.TransactionInfo[],
   fromLedger: number,
   toLedger: number,
   lastLedger: number,
@@ -45,6 +47,7 @@ export async function backfill(
     return;
   }
 
+  const server = createRpcServer();
   while (true) {
     const response = state.paginationCursor
       ? await server.getTransactions({
@@ -117,12 +120,17 @@ function parseRange(args: string[]): { fromLedger: number; toLedger: number } {
   return { fromLedger, toLedger };
 }
 
-try {
-  const { fromLedger, toLedger } = parseRange(process.argv.slice(2));
-  await backfill(fromLedger, toLedger);
-} catch (err) {
-  console.error("[backfill] failed:", err);
-  process.exitCode = 1;
-} finally {
-  await prisma.$disconnect();
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    const { fromLedger, toLedger } = parseRange(process.argv.slice(2));
+    await backfill(fromLedger, toLedger);
+  } catch (err) {
+    console.error("[backfill] failed:", err);
+    process.exitCode = 1;
+  } finally {
+    await prisma.$disconnect();
+  }
 }

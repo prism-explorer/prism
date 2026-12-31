@@ -89,7 +89,9 @@ export const metricPollErrors = new Counter({
   registers: [metricsRegistry],
 });
 
-export let server: rpc.Server;
+export function createRpcServer(): rpc.Server {
+  return new rpc.Server(requireEnv("SOROBAN_RPC_URL"), { timeout: 10_000 });
+}
 
 let stopping = false;
 let wakeFromSleep = (): void => {};
@@ -370,6 +372,7 @@ export interface PageProgress {
 
 /** Fetch one transaction page from the persisted ledger and RPC pagination cursor. Writes nothing. */
 async function fetchPage(
+  server: rpc.Server,
   cursor: number,
   paginationCursor: string | null,
   latestLedger: number
@@ -530,7 +533,7 @@ export async function pruneTtlHistory(
 
 async function main(): Promise<void> {
   // Validate only at process startup; unit tests import this module without RPC.
-  server = new rpc.Server(requireEnv("SOROBAN_RPC_URL"), { timeout: 10_000 });
+  const server = createRpcServer();
   const network = await server.getHealth();
 
   // Check network passphrase matches stored value
@@ -582,6 +585,7 @@ async function main(): Promise<void> {
       let shouldPrune = false;
       if (cursor < latestNow.sequence || paginationCursor) {
         const page = await fetchPage(
+          server,
           cursor,
           paginationCursor,
           latestNow.sequence
