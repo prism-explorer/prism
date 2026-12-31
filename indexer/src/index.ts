@@ -211,25 +211,8 @@ function sourceAccountOf(envelope: xdr.TransactionEnvelope): string {
   }
 }
 
-async function withRetry<T>(
-  operation: () => Promise<T>,
-  maxRetries: number = 3
-): Promise<T> {
-  let lastError: Error | undefined;
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    try {
-      return await operation();
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      if (attempt < maxRetries - 1) {
-        const delayMs = backoffDelay(attempt + 1);
-        await sleep(delayMs);
-      }
-    }
-  }
-  throw lastError;
-}
-
+// A failed statement aborts the PostgreSQL transaction. Let the page roll
+// back and leave retries to the poll loop, which opens a new transaction.
 export async function processTransaction(
   tx: rpc.Api.TransactionInfo,
   db: Db = prisma,
@@ -241,27 +224,25 @@ export async function processTransaction(
 
   if (invocations.length > 0) {
     // skipDuplicates makes reprocessing a page after a crash-before-cursor-advance safe.
-    const invocationResult = await withRetry(() =>
-      db.invocation.createMany({
-        data: invocations.map((inv) => ({
-          txHash: tx.txHash,
-          opIndex: inv.opIndex,
-          ledger: tx.ledger,
-          applicationOrder,
-          createdAt,
-          contractId: inv.contractId,
-          functionName: inv.functionName,
-          args: inv.args as object,
-          successful: tx.status === "SUCCESS",
-          sourceAccount,
-          returnValue:
-            tx.status === "SUCCESS"
-              ? extractInvocationReturnValue(tx.resultMetaXdr)
-              : null,
-        })),
-        skipDuplicates: true,
-      })
-    );
+    const invocationResult = await db.invocation.createMany({
+      data: invocations.map((inv) => ({
+        txHash: tx.txHash,
+        opIndex: inv.opIndex,
+        ledger: tx.ledger,
+        applicationOrder,
+        createdAt,
+        contractId: inv.contractId,
+        functionName: inv.functionName,
+        args: inv.args as object,
+        successful: tx.status === "SUCCESS",
+        sourceAccount,
+        returnValue:
+          tx.status === "SUCCESS"
+            ? extractInvocationReturnValue(tx.resultMetaXdr)
+            : null,
+      })),
+      skipDuplicates: true,
+    });
     metricRowsWritten.inc({ table: "invocation" }, invocationResult.count);
   }
 
@@ -272,83 +253,75 @@ export async function processTransaction(
       sourceAccount
     );
     if (contract) {
-      const contractResult = await withRetry(() =>
-        db.contract.createMany({
-          data: [
-            {
-              contractId: contract.contractId,
-              creator: contract.creator,
-              deploymentLedger: tx.ledger,
-              deploymentTxHash: tx.txHash,
-              createdAt,
-              wasmHash: contract.wasmHash,
-            },
-          ],
-          skipDuplicates: true,
-        })
-      );
+      const contractResult = await db.contract.createMany({
+        data: [
+          {
+            contractId: contract.contractId,
+            creator: contract.creator,
+            deploymentLedger: tx.ledger,
+            deploymentTxHash: tx.txHash,
+            createdAt,
+            wasmHash: contract.wasmHash,
+          },
+        ],
+        skipDuplicates: true,
+      });
       metricRowsWritten.inc({ table: "contract" }, contractResult.count);
     }
   }
 
   const changes = extractStorageChanges(tx.resultMetaXdr);
   if (changes.length > 0) {
-    const storageResult = await withRetry(() =>
-      db.storageChange.createMany({
-        skipDuplicates: true,
-        data: changes.map((c) => ({
-          contractId: c.contractId,
-          durability: c.durability,
-          keyDisplay: c.keyDisplay,
-          keyXdr: c.keyXdr,
-          valueDisplay: c.valueDisplay,
-          keyHash: c.keyHash,
-          changeType: c.changeType,
-          ledger: tx.ledger,
-          txHash: tx.txHash,
-          opIndex: c.opIndex,
-          createdAt,
-        })),
-      })
-    );
+    const storageResult = await db.storageChange.createMany({
+      skipDuplicates: true,
+      data: changes.map((c) => ({
+        contractId: c.contractId,
+        durability: c.durability,
+        keyDisplay: c.keyDisplay,
+        keyXdr: c.keyXdr,
+        valueDisplay: c.valueDisplay,
+        keyHash: c.keyHash,
+        changeType: c.changeType,
+        ledger: tx.ledger,
+        txHash: tx.txHash,
+        opIndex: c.opIndex,
+        createdAt,
+      })),
+    });
     metricRowsWritten.inc({ table: "storageChange" }, storageResult.count);
   }
 
   const ttlChanges = extractTtlChanges(tx.resultMetaXdr);
   if (ttlChanges.length > 0) {
-    const ttlResult = await withRetry(() =>
-      db.ttlChange.createMany({
-        skipDuplicates: true,
-        data: ttlChanges.map((change) => ({
-          ...change,
-          ledger: tx.ledger,
-          txHash: tx.txHash,
-        })),
-      })
-    );
+    const ttlResult = await db.ttlChange.createMany({
+      skipDuplicates: true,
+      data: ttlChanges.map((change) => ({
+        ...change,
+        ledger: tx.ledger,
+        txHash: tx.txHash,
+      })),
+    });
     metricRowsWritten.inc({ table: "ttlChange" }, ttlResult.count);
   }
 
   const events = extractEvents(tx.resultMetaXdr, tx.txHash);
   if (events.length > 0) {
-    const eventsResult = await withRetry(() =>
-      db.contractEventRecord.createMany({
-        skipDuplicates: true,
-        data: events.map((e) => ({
-          eventId: e.eventId,
-          contractId: e.contractId,
-          type: e.type,
-          topic: e.topic,
-          value: e.value,
-          txHash: tx.txHash,
-          ledger: tx.ledger,
-          applicationOrder,
-          opIndex: e.opIndex,
-          eventIndex: e.eventIndex,
-          createdAt,
-        })),
-      })
-    );
+    const eventsResult = await db.contractEventRecord.createMany({
+      skipDuplicates: true,
+      data: events.map((e) => ({
+        eventId: e.eventId,
+        contractId: e.contractId,
+        type: e.type,
+        topic: e.topic,
+        value: e.value,
+        txHash: tx.txHash,
+        ledger: tx.ledger,
+        applicationOrder,
+        opIndex: e.opIndex,
+        eventIndex: e.eventIndex,
+        createdAt,
+      })),
+    });
     metricRowsWritten.inc({ table: "contractEventRecord" }, eventsResult.count);
   }
 }
